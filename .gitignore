@@ -1,0 +1,9 @@
+.godot/
+build/
+proof/
+*.exe
+*.zip
+*.tmp
+*.TMP
+.DS_Store
+Thumbs.db
