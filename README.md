@@ -43,6 +43,7 @@ UI:
 ## Orbiting weapons
 
 - The character starts with 2 blades on a single inner ring.
+- There is **no cap** on the number of orbiting blades; doubles and pickups keep adding more.
 - The **外环共鸣** talent adds one outer ring. Blades are split across the active rings and the two rings are angle-offset so they interleave instead of overlapping.
 - Each blade deals one damage instance when it touches an enemy (per-blade hit cooldown 0.35 s, so it keeps ticking while the enemy stays in range).
 - Each orbiting blade has its own **飞剑强度** (blade strength), shown in the weapon panel.
@@ -81,6 +82,7 @@ UI:
 ## Rival sword-bearers
 
 - Every 20–28 seconds a wandering sword-bearer can appear (max 2 at once).
+- Rivals appear every 10–14 seconds, with up to 4 alive at once.
 - Rivals scale with distance from spawn, using the same ring presentation as the player:
   - blade count grows from 2 up to 18
   - orbit rings grow from 1 up to 3, with the same interleaved radial layout
@@ -98,7 +100,7 @@ UI:
 
 ## Treasure chests
 
-- A chest can appear every 22–32 seconds (max 2 at once).
+- A chest can appear every 11–16 seconds (max 4 at once).
 - Orbiting blades and spirit swords can damage it. Orbiting blades deal 80% damage per hit (0.4 s per-blade cooldown).
 - Spirit swords prioritize a chest within 440 px, so chests are reliably destructible.
 - The chest has 48 HP (about two spirit-sword hits).

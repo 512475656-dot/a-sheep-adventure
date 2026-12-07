@@ -140,7 +140,7 @@ func _add_blade_sprite() -> void:
 	blade_strengths.append(blade_strength_max)
 
 func add_blade() -> void:
-	orbit_count = mini(24, orbit_count + 1)
+	orbit_count += 1
 	if blade_sprites.size() < orbit_count:
 		_add_blade_sprite()
 	blades_changed.emit(orbit_count, orbit_rings)
@@ -403,7 +403,7 @@ func apply_upgrade(id: String) -> void:
 		"orbit":
 			add_blade()
 		"orbit_double":
-			var orbit_target := mini(24, orbit_count * 2)
+			var orbit_target: int = orbit_count * 2
 			while orbit_count < orbit_target:
 				add_blade()
 		"spirit_double":

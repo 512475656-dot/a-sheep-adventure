@@ -112,6 +112,10 @@ func _ready() -> void:
 		_run_loot_test()
 	if OS.get_cmdline_user_args().has("test_post_boss"):
 		_run_post_boss_test()
+	if OS.get_cmdline_user_args().has("test_no_orbit_cap"):
+		for i in 4:
+			player.apply_upgrade("orbit_double")
+		print("ORBIT_COUNT=%d" % player.orbit_count)
 
 func _run_post_boss_test() -> void:
 	player.global_position = spawn_origin + Vector2(150.0 * pixels_per_meter, 0)
@@ -510,12 +514,12 @@ func _process(delta: float) -> void:
 	rival_timer -= delta
 	chest_timer -= delta
 	if rival_timer <= 0.0:
-		rival_timer = rng.randf_range(20.0, 28.0)
-		if count_rivals() < 2:
+		rival_timer = rng.randf_range(10.0, 14.0)
+		if count_rivals() < 4:
 			spawn_rival()
 	if chest_timer <= 0.0:
-		chest_timer = rng.randf_range(22.0, 32.0)
-		if chests.get_child_count() < 2:
+		chest_timer = rng.randf_range(11.0, 16.0)
+		if chests.get_child_count() < 4:
 			spawn_chest()
 	var current_ring := int(distance_m / boss_ring_meters)
 	if current_ring >= next_boss_ring and count_bosses() < max_bosses:
@@ -996,7 +1000,7 @@ func available_upgrades() -> Array[String]:
 	var pool: Array[String] = ["rapid","power","multishot","pierce","burn","vitality","agility","swift","spin","leech","orbit"]
 	if player.orbit_rings < 2:
 		pool.append("outer_ring")
-	if player.orbit_count > 0 and player.orbit_count < 24:
+	if player.orbit_count > 0:
 		pool.append("orbit_double")
 	if player.blade_knockback <= 0.0:
 		pool.append("impact")

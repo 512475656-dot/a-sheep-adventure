@@ -56,7 +56,7 @@ var upgrade_data := {
 	"spin":{"name":"疾旋核心","desc":"环绕剑旋转速度 +25%","icon":"↻"},
 	"leech":{"name":"回声虹吸","desc":"获得 2.5% 生命汲取","icon":"◉"},
 	"orbit": {"name":"护体圆盘","desc":"增加一个环绕伤害圆盘","icon":"○"},
-	"orbit_double":{"name":"剑轮翻倍","desc":"环绕剑数量翻倍，上限 24 把","icon":"◎"},
+	"orbit_double":{"name":"剑轮翻倍","desc":"环绕剑数量翻倍，不设上限","icon":"◎"},
 	"spirit_double":{"name":"剑灵倍增","desc":"自动飞剑数量翻倍，上限 10 把","icon":"✦"},
 	"outer_ring":{"name":"外环共鸣","desc":"增加一圈环绕剑","icon":"◎"},
 	"sword_spirit":{"name":"剑灵契约","desc":"解锁飞剑：每 3.5 秒自动射向最近敌人","icon":"✦"},
