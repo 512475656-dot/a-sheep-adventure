@@ -2,6 +2,12 @@
 
 A playable top-down 2D pixel-art roguelite prototype built with Godot 4, featuring an infinite procedurally generated world and orbiting weapons. Runs at 1600 × 900 by default.
 
+## Run from source
+
+- Requires **Godot 4.7.2** (standard build, not .NET).
+- Open `project.godot` in the editor and press F6, or run `godot --path .`.
+- To export a Windows build, install the Godot 4.7.2 export templates and use the included **Windows Desktop** preset.
+
 ## Controls
 
 - `WASD` / left stick: move
