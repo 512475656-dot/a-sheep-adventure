@@ -80,6 +80,13 @@ func _release_trail() -> void:
 		trail = null
 
 func _physics_process(delta: float) -> void:
+	var cam := get_viewport().get_camera_2d()
+	if is_instance_valid(cam):
+		var view_size := get_viewport_rect().size
+		var view_rect := Rect2(cam.get_screen_center_position() - view_size * 0.5, view_size).grow(260.0)
+		if not view_rect.has_point(global_position):
+			queue_free()
+			return
 	position += direction * speed * delta; lifetime -= delta
 	var was_flashing := flash_time > 0.0
 	flash_time = maxf(0.0, flash_time - delta)

@@ -8,12 +8,20 @@ var phase := 0.0
 var tint := Color("#ffd478")
 var collected := false
 var pickup_delay := 0.0
+var toss_velocity := Vector2.ZERO
+var toss_time := 0.0
+var spin_speed := 1.6
+var spin_dir := 1.0
 
-func setup(owner_game: Node, player: EmberPlayer, color: Color, delay := 0.0) -> void:
+func setup(owner_game: Node, player: EmberPlayer, color: Color, delay := 0.0, toss := Vector2.ZERO) -> void:
 	game = owner_game
 	target = player
 	tint = color
-	pickup_delay = delay
+	pickup_delay = maxf(1.0, delay)
+	toss_velocity = toss
+	toss_time = 0.60 if toss.length() > 0.0 else 0.0
+	spin_speed = 1.6 + toss.length() / 40.0
+	spin_dir = -1.0 if randf() < 0.5 else 1.0
 
 func _ready() -> void:
 	collision_layer = 0
@@ -40,32 +48,63 @@ func _physics_process(delta: float) -> void:
 		return
 	phase += delta
 	if is_instance_valid(sprite):
-		sprite.rotation += delta * 1.6
+		spin_speed = move_toward(spin_speed, 1.6, delta * 18.0)
+		sprite.rotation += spin_speed * spin_dir * delta
 		sprite.position.y = sin(phase * 3.0) * 5.0
+	if toss_time > 0.0:
+		toss_time -= delta
+		global_position += toss_velocity * delta
+		toss_velocity = toss_velocity.move_toward(Vector2.ZERO, 900.0 * delta)
 	if pickup_delay > 0.0:
 		pickup_delay = maxf(0.0, pickup_delay - delta)
 		queue_redraw()
 		return
 	if is_instance_valid(game):
+		var player_range: float = game.magnet_radius()
+		var enemy_range: float = game.enemy_pickup_radius()
+		var chosen_range := player_range
+		var collector: Node2D = null
+		var best_distance := 1.0e20
+		if is_instance_valid(target) and target.alive:
+			var player_distance := target.global_position.distance_to(global_position)
+			if player_distance < player_range:
+				collector = target
+				best_distance = player_distance
+				chosen_range = player_range
 		for enemy_node in game.enemies.get_children():
 			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
 				continue
-			if enemy_node.kind != "rival":
+			var enemy := enemy_node as EmberEnemy
+			if enemy.kind != "rival" and not enemy.boss:
 				continue
-			if enemy_node.global_position.distance_to(global_position) < 32.0:
-				enemy_node.add_rival_blade()
-				game.spawn_burst(global_position, Color("#ff9a8a"), 8)
-				queue_free()
-				return
-	if is_instance_valid(target) and target.alive:
-		var distance := target.global_position.distance_to(global_position)
-		if distance < 300.0:
-			global_position = global_position.move_toward(target.global_position, (300.0 + (300.0 - distance)) * delta)
-		if distance < 30.0:
-			_collect()
+			var enemy_distance: float = enemy.global_position.distance_to(global_position)
+			if enemy_distance < enemy_range and enemy_distance < best_distance:
+				collector = enemy
+				best_distance = enemy_distance
+				chosen_range = enemy_range
+		if is_instance_valid(collector):
+			if best_distance < 30.0:
+				_collect_for(collector)
+			else:
+				global_position = global_position.move_toward(collector.global_position, (chosen_range + (chosen_range - best_distance)) * delta)
 	queue_redraw()
 
+func _collect_for(collector: Node2D) -> void:
+	if collector is EmberPlayer:
+		_collect()
+	elif collector is EmberEnemy:
+		var enemy := collector as EmberEnemy
+		enemy.add_rival_blade()
+		if is_instance_valid(game):
+			game.spawn_burst(global_position, Color("#ff9a8a"), 12)
+		queue_free()
+
+func is_protected() -> bool:
+	return pickup_delay > 0.0
+
 func _on_body_entered(body: Node) -> void:
+	if pickup_delay > 0.0:
+		return
 	if body is EmberPlayer:
 		_collect()
 

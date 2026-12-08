@@ -14,6 +14,8 @@ var trail: Array[Vector2] = []
 var tint := Color("#9fe8ff")
 var hostile := false
 var size_scale := 1.0
+var ignore_enemy: EmberEnemy
+var bounce_depth := 0
 
 func setup(owner_game: Node, initial_direction: Vector2, amount: float, color: Color, is_hostile := false, visual_size := 1.0) -> void:
 	game = owner_game
@@ -85,14 +87,15 @@ func _check_enemy_hit() -> void:
 		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
 			continue
 		var enemy := enemy_node as EmberEnemy
-		if enemy.hp <= 0.0:
+		if enemy == ignore_enemy or enemy.hp <= 0.0:
 			continue
 		var radius: float = (46.0 if enemy.boss else 30.0) * size_scale
 		if enemy.global_position.distance_to(global_position) < radius:
 			enemy.take_damage(damage, false)
+			game.on_spirit_sword_hit(enemy, damage, bounce_depth)
 			if game.player.blade_knockback > 0.0:
 				var push_dir: Vector2 = (enemy.global_position - game.player.global_position).normalized()
-				enemy.apply_knockback(push_dir * game.player.blade_knockback * (1.5 if enemy.boss else 1.0))
+				enemy.apply_knockback(push_dir * game.player.blade_knockback * (0.35 if enemy.boss else 1.0))
 			game.spawn_burst(global_position, tint, 12)
 			game.shake_camera(1.2)
 			queue_free()

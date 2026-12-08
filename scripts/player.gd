@@ -21,47 +21,84 @@ var multishot := 2
 var projectile_damage_mult := 1.0
 var attack_range_mult := 1.0
 var blade_size_mult := 1.0
+var spirit_size_mult := 1.2
+var blade_size_stacks := 0
+var magnet_bonus_m := 0.0
+var kill_damage_enabled := false
+var kill_spin_enabled := false
+var kill_speed_enabled := false
+var flame_talent := false
+var wind_talent := false
+var thunder_talent := false
+var crit_thunder_talent := false
+var spirit_thunder_talent := false
+var dash_thunder_talent := false
 var level_damage_mult := 1.0
 var pierce := 0
 var burn := false
 var lifesteal := 0.0
+var damage_reduction := 0.0
+var dash_spin_bonus := 0.0
+var weapon_id := ""
+var weapon_poison := false
+var weapon_poison_duration := 5.0
+var spirit_bounces := 0
 var orbit_count := 2
 var orbit_rings := 1
+var orbit_range_stacks := 0
+var orbit_range_mult := 1.0
 var blade_strength_max := 30.0
 var blade_strengths: Array[float] = []
-var sword_spirit_unlocked := false
+var sword_spirit_unlocked := true
 var spirit_count := 1
+var spirit_double_stacks := 0
 var spirit_interval := 3.5
 var spirit_timer := 1.5
 var spirit_damage_mult := 1.0
 var blade_knockback := 0.0
 const SPIRIT_BASE_DAMAGE := 24.0
 const HERO_TEXTURE = preload("res://assets/player/hero.png")
+const BLADES_PER_RING := [20, 30]
+const BLADE_VISUAL_CAP := 3.05
+const BLADE_BASE_SCALE := 0.8712
+const MAX_BLADES := 180
 var alive := true
 var invulnerable := 0.0
 var dash_cd := 0.0
+var dash_extra_max := 0
+var dash_extra_charges := 0
+var dash_trail_enabled := false
+var dash_afterimage_enabled := true
+var dash_speed_mult := 1.0
+var dash_distance_stacks := 0
+var dash_afterimage_timer := 0.0
 var ability_cd := 0.0
 var attack_cd := 0.0
 var dash_time := 0.0
 var dash_dir := Vector2.RIGHT
 var aim_dir := Vector2.RIGHT
+var facing := 1
 var game: Node
 var body_sprite: Sprite2D
 var flash_sprite: Sprite2D
 var flash_time := 0.0
 var knockback := Vector2.ZERO
+var orbit_recoil_cd := 0.0
 var weapon_sprite: Sprite2D
 var blade_container: Node2D
 var blade_sprites: Array[Sprite2D] = []
 var blade_texture: Texture2D
+var orbit_weapon_id := "thunder"
+var orbit_weapon_name := "雷鸣剑"
+var orbit_weapon_tint := Color("#7fc8ff")
 var glow_phase := 0.0
 var current_slot := 0
 var weapons: Array[WeaponData] = []
 var orbit_angle := 0.0
 var orbit_radius := 86.0
-var orbit_speed := 3.0
+var orbit_speed := 3.3
 var dash_cd_mult := 1.0
-const DASH_BASE_CD := 0.82
+const DASH_BASE_CD := 1.0
 const ABILITY_BASE_CD := 6.0
 
 func setup(owner_game: Node) -> void:
@@ -76,6 +113,7 @@ func _ready() -> void:
 	shape.shape = circle
 	add_child(shape)
 	body_sprite = Sprite2D.new()
+	body_sprite.z_index = 20
 	var hero_texture = HERO_TEXTURE
 	if hero_texture:
 		body_sprite.texture = hero_texture
@@ -85,7 +123,7 @@ func _ready() -> void:
 	flash_sprite.texture = hero_texture
 	flash_sprite.scale = Vector2(0.252, 0.252)
 	flash_sprite.visible = false
-	flash_sprite.z_index = 1
+	flash_sprite.z_index = 21
 	var flash_shader := Shader.new()
 	flash_shader.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec4 tex = texture(TEXTURE, UV);\n\tCOLOR = vec4(1.0, 1.0, 1.0, tex.a);\n}\n"
 	var flash_material := ShaderMaterial.new()
@@ -95,12 +133,13 @@ func _ready() -> void:
 	weapon_sprite = Sprite2D.new()
 	weapon_sprite.position = Vector2(22, -2)
 	weapon_sprite.scale = Vector2(0.5, 0.5)
-	weapon_sprite.z_index = 2
+	weapon_sprite.z_index = 22
+	weapon_sprite.visible = false
 	add_child(weapon_sprite)
 	blade_container = Node2D.new()
 	blade_container.z_index = 3
 	add_child(blade_container)
-	blade_texture = load("res://tiles/short_sword_01.png")
+	blade_texture = load("res://tiles/tanto_01.png")
 	create_loadout()
 	equip_weapon(0)
 	for i in orbit_count:
@@ -133,18 +172,93 @@ func get_weapon() -> WeaponData:
 func _add_blade_sprite() -> void:
 	var blade := Sprite2D.new()
 	blade.texture = blade_texture
-	blade.scale = Vector2(0.66, 0.66)
+	blade.modulate = orbit_weapon_tint
+	blade.scale = Vector2(BLADE_BASE_SCALE, BLADE_BASE_SCALE) * blade_visual_scale()
 	blade.z_index = 4
 	blade_container.add_child(blade)
 	blade_sprites.append(blade)
 	blade_strengths.append(blade_strength_max)
 
+func set_orbit_weapon(id: String) -> void:
+	match id:
+		"flame":
+			orbit_weapon_id = "flame"
+			orbit_weapon_name = "灼焰剑"
+			orbit_weapon_tint = Color("#ff7048")
+			blade_texture = load("res://tiles/long_sword_01.png")
+		"wind":
+			orbit_weapon_id = "wind"
+			orbit_weapon_name = "风卷剑"
+			orbit_weapon_tint = Color("#7fe6b0")
+			blade_texture = load("res://tiles/naginata_01.png")
+		"thunder":
+			orbit_weapon_id = "thunder"
+			orbit_weapon_name = "雷鸣剑"
+			orbit_weapon_tint = Color("#7fc8ff")
+			blade_texture = load("res://tiles/tanto_01.png")
+		"dragon":
+			orbit_weapon_id = "dragon"
+			orbit_weapon_name = "青龙刀"
+			orbit_weapon_tint = Color("#5fe0b0")
+			blade_texture = load("res://tiles/long_sword_01.png")
+		"fire":
+			orbit_weapon_id = "fire"
+			orbit_weapon_name = "火剑"
+			orbit_weapon_tint = Color("#ff7048")
+			blade_texture = load("res://tiles/long_sword_01.png")
+		"poison":
+			orbit_weapon_id = "poison"
+			orbit_weapon_name = "毒剑"
+			orbit_weapon_tint = Color("#8ee36b")
+			blade_texture = load("res://tiles/naginata_01.png")
+		_:
+			orbit_weapon_id = "default"
+			orbit_weapon_name = "余烬短剑"
+			orbit_weapon_tint = Color("#f0bd63")
+			blade_texture = load("res://tiles/short_sword_01.png")
+	for blade in blade_sprites:
+		if is_instance_valid(blade):
+			blade.texture = blade_texture
+			blade.modulate = orbit_weapon_tint
+	if is_instance_valid(game) and is_instance_valid(game.hud):
+		game.hud.set_orbit_weapon_name(orbit_weapon_name, orbit_weapon_tint)
+	queue_redraw()
+
 func add_blade() -> void:
+	if orbit_count >= max_blades():
+		return
 	orbit_count += 1
 	if blade_sprites.size() < orbit_count:
 		_add_blade_sprite()
 	blades_changed.emit(orbit_count, orbit_rings)
 	spawn_ring()
+
+func max_blades() -> int:
+	var total := 0
+	for r in orbit_rings:
+		total += ring_capacity(r)
+	return total
+
+func ring_capacity(ring: int) -> int:
+	var base := int(BLADES_PER_RING[clampi(ring, 0, BLADES_PER_RING.size() - 1)])
+	return ceili(float(base) * orbit_range_mult)
+
+func max_potential_blades() -> int:
+	var total := 0
+	for base in BLADES_PER_RING:
+		total += ceili(float(base) * 1.25)
+	return total
+
+func blade_visual_scale() -> float:
+	return minf(blade_size_mult, BLADE_VISUAL_CAP)
+
+func register_kill() -> void:
+	if kill_damage_enabled:
+		damage_multiplier *= 1.001
+	if kill_spin_enabled:
+		orbit_speed *= 1.001
+	if kill_speed_enabled:
+		speed *= 1.001
 
 func remove_blades(amount: int) -> int:
 	var lost := mini(amount, orbit_count)
@@ -190,25 +304,29 @@ func has_blades() -> bool:
 	return orbit_count > 0
 
 func ring_radius(ring: int) -> float:
-	return orbit_radius - 22.0 + ring * 34.0
+	return (orbit_radius - 22.0 + ring * 34.0) * orbit_range_mult
 
 func blade_ring(index: int) -> int:
-	return index % maxi(1, orbit_rings)
+	var start := 0
+	for r in orbit_rings:
+		var cap := ring_capacity(r)
+		if index < start + cap:
+			return r
+		start += cap
+	return maxi(0, orbit_rings - 1)
 
 func blades_in_ring(ring: int) -> int:
-	var amount := 0
-	for i in orbit_count:
-		if i % maxi(1, orbit_rings) == ring:
-			amount += 1
-	return maxi(1, amount)
+	var start := 0
+	for r in ring:
+		start += ring_capacity(r)
+	return clampi(orbit_count - start, 0, ring_capacity(ring))
 
 func blade_slot_in_ring(index: int) -> int:
 	var ring := blade_ring(index)
-	var slot := 0
-	for i in index:
-		if i % maxi(1, orbit_rings) == ring:
-			slot += 1
-	return slot
+	var start := 0
+	for r in ring:
+		start += ring_capacity(r)
+	return index - start
 
 func blade_position(index: int) -> Vector2:
 	var ring := blade_ring(index)
@@ -234,12 +352,16 @@ func update_hit_feedback(delta: float) -> void:
 			flash_sprite.visible = false
 	global_position += knockback * delta
 	knockback = knockback.move_toward(Vector2.ZERO, 1650.0 * delta)
+	orbit_recoil_cd = maxf(0.0, orbit_recoil_cd - delta)
 
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
 	invulnerable = maxf(0.0, invulnerable - delta)
+	var dash_cd_before := dash_cd
 	dash_cd = maxf(0.0, dash_cd - delta)
+	if dash_cd_before > 0.0 and dash_cd <= 0.0:
+		dash_extra_charges = dash_extra_max
 	ability_cd = maxf(0.0, ability_cd - delta)
 	attack_cd = maxf(0.0, attack_cd - delta)
 	glow_phase += delta
@@ -255,32 +377,47 @@ func _physics_process(delta: float) -> void:
 		equip_weapon(1)
 	elif Input.is_action_just_pressed("weapon_3"):
 		equip_weapon(2)
+	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if absf(movement.x) > 0.1:
+		facing = 1 if movement.x > 0.0 else -1
+	if is_instance_valid(body_sprite):
+		body_sprite.flip_h = facing > 0
 	if dash_time > 0:
 		dash_time -= delta
-		velocity = dash_dir * 720.0
+		if dash_afterimage_enabled:
+			dash_afterimage_timer -= delta
+			if dash_afterimage_timer <= 0.0:
+				dash_afterimage_timer = 0.035
+				spawn_dash_afterimage()
+		velocity = dash_dir * 648.0 * dash_speed_mult
 		move_and_slide()
 		update_blades()
 		queue_redraw()
 		return
-	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	velocity = movement * speed
 	var mouse_delta := get_global_mouse_position() - global_position
 	if mouse_delta.length() > 5:
 		aim_dir = mouse_delta.normalized()
-	if Input.is_action_just_pressed("dash") and dash_cd <= 0:
+	if Input.is_action_just_pressed("dash") and (dash_cd <= 0.0 or dash_extra_charges > 0):
 		dash_dir = movement.normalized() if movement.length() > 0.1 else aim_dir
 		dash_time = 0.16
-		dash_cd = DASH_BASE_CD * dash_cd_mult
-		invulnerable = 0.24
+		if dash_cd <= 0.0:
+			dash_cd = DASH_BASE_CD * dash_cd_mult
+		else:
+			dash_extra_charges -= 1
+		if dash_afterimage_enabled:
+			dash_afterimage_timer = 0.0
+			spawn_dash_afterimage()
+			if dash_trail_enabled:
+				invulnerable = maxf(invulnerable, 0.22)
 		game.spawn_burst(global_position, Color("#57d6be"), 12)
-	if attack_cd <= 0:
-		attack()
+		game.on_player_dash(global_position)
 	if Input.is_action_just_pressed("ability") and ability_cd <= 0:
 		ability_cd = ABILITY_BASE_CD
 		game.player_nova(global_position, get_weapon().base_damage * damage_multiplier * 1.8)
 		invulnerable = 0.35
 	move_and_slide()
-	body_sprite.flip_h = aim_dir.x > 0
+	body_sprite.flip_h = facing > 0
 	weapon_sprite.position = aim_dir * 23.0
 	weapon_sprite.rotation = aim_dir.angle()
 	weapon_sprite.flip_v = aim_dir.x < 0
@@ -292,18 +429,28 @@ func _physics_process(delta: float) -> void:
 func get_dash_ratio() -> float:
 	return clampf(1.0 - dash_cd / (DASH_BASE_CD * dash_cd_mult), 0.0, 1.0)
 
+func spawn_dash_afterimage() -> void:
+	if not is_instance_valid(game) or not is_instance_valid(body_sprite):
+		return
+	var ghost := DashGhost.new()
+	ghost.setup(global_position, HERO_TEXTURE, body_sprite.flip_h, body_sprite.scale, Color(0.4, 0.95, 0.9, 0.45))
+	game.effects.add_child(ghost)
+
 func get_ability_ratio() -> float:
 	return clampf(1.0 - ability_cd / ABILITY_BASE_CD, 0.0, 1.0)
 
 func update_blades() -> void:
-	orbit_angle = fmod(orbit_angle + get_physics_process_delta_time() * orbit_speed, TAU)
+	var spin_speed := orbit_speed
+	if dash_time > 0.0:
+		spin_speed *= 1.0 + dash_spin_bonus
+	orbit_angle = fmod(orbit_angle + get_physics_process_delta_time() * spin_speed, TAU)
 	for i in blade_sprites.size():
 		var blade := blade_sprites[i]
 		if i >= orbit_count:
 			blade.visible = false
 			continue
 		blade.visible = true
-		blade.scale = Vector2(0.66, 0.66) * blade_size_mult
+		blade.scale = Vector2(BLADE_BASE_SCALE, BLADE_BASE_SCALE) * blade_visual_scale()
 		var ring := blade_ring(i)
 		var count := blades_in_ring(ring)
 		var slot := blade_slot_in_ring(i)
@@ -313,7 +460,8 @@ func update_blades() -> void:
 		var ratio := 1.0
 		if i < blade_strengths.size():
 			ratio = clampf(blade_strengths[i] / blade_strength_max, 0.0, 1.0)
-		blade.modulate = Color(1.0, 0.55 + 0.45 * ratio, 0.45 + 0.4 * ratio)
+		var fade := 0.62 + 0.38 * ratio
+		blade.modulate = Color(orbit_weapon_tint.r * fade, orbit_weapon_tint.g * fade, orbit_weapon_tint.b * fade, 1.0)
 
 func attack() -> void:
 	var weapon := get_weapon()
@@ -326,10 +474,20 @@ func attack() -> void:
 		game.spawn_player_projectile(global_position + aim_dir * 22.0, aim_dir, weapon.base_damage * damage_multiplier * projectile_damage_mult * level_damage_mult, weapon.projectile_speed, pierce, burn, attack_range_mult)
 		game.spawn_burst(global_position + aim_dir * 20.0, weapon.tint, 4)
 
+func apply_impact_knockback(direction: Vector2, strength := 230.0) -> void:
+	if alive and direction.length_squared() > 0.01:
+		knockback = direction.normalized() * strength
+
+func apply_orbit_recoil(direction: Vector2, strength := 150.0) -> void:
+	if not alive or direction.length_squared() <= 0.01:
+		return
+	knockback = (knockback + direction.normalized() * strength).limit_length(520.0)
+	orbit_recoil_cd = 0.12
+
 func take_damage(amount: float, source := Vector2.INF) -> void:
 	if not alive or invulnerable > 0:
 		return
-	hp = maxf(0.0, hp - amount)
+	hp = maxf(0.0, hp - amount * (1.0 - clampf(damage_reduction, 0.0, 0.8)))
 	invulnerable = 0.52
 	flash_time = 0.22
 	if source != Vector2.INF and source.distance_to(global_position) > 1.0:
@@ -391,11 +549,45 @@ func apply_upgrade(id: String) -> void:
 		"range_up":
 			attack_range_mult *= 1.2
 		"blade_size":
-			blade_size_mult *= 1.2
-			for blade in blade_sprites:
-				blade.scale = Vector2(0.66, 0.66) * blade_size_mult
+			if blade_size_stacks < 5:
+				blade_size_stacks += 1
+				blade_size_mult *= 1.25
+				spirit_size_mult *= 1.05
+				for blade in blade_sprites:
+					blade.scale = Vector2(BLADE_BASE_SCALE, BLADE_BASE_SCALE) * blade_visual_scale()
+		"magnet_range":
+			magnet_bonus_m += 1.0
+		"kill_damage":
+			kill_damage_enabled = true
+		"kill_spin":
+			kill_spin_enabled = true
+		"kill_speed":
+			kill_speed_enabled = true
+		"flame_talent":
+			flame_talent = true
+		"wind_talent":
+			wind_talent = true
+		"thunder_talent":
+			thunder_talent = true
+		"crit_thunder":
+			crit_thunder_talent = true
+		"spirit_thunder":
+			spirit_thunder_talent = true
+		"dash_thunder":
+			dash_thunder_talent = true
+		"dash_charge":
+			dash_extra_max = mini(5, dash_extra_max + 1)
+			dash_extra_charges = dash_extra_max
+		"dash_light":
+			if dash_cd_mult > 0.25:
+				dash_cd_mult *= 0.5
+				dash_cd *= 0.5
 		"swift":
-			speed += 35.0
+			dash_trail_enabled = true
+		"dash_distance":
+			if dash_distance_stacks < 5:
+				dash_distance_stacks += 1
+				dash_speed_mult = 1.0 + dash_distance_stacks * 0.10
 		"spin":
 			orbit_speed *= 1.25
 		"leech":
@@ -403,37 +595,79 @@ func apply_upgrade(id: String) -> void:
 		"orbit":
 			add_blade()
 		"orbit_double":
-			var orbit_target: int = orbit_count * 2
+			var orbit_target: int = mini(max_blades(), orbit_count * 2)
 			while orbit_count < orbit_target:
 				add_blade()
 		"spirit_double":
-			spirit_count = mini(10, spirit_count * 2)
-			spirit_changed.emit(spirit_count, spirit_interval)
+			if spirit_double_stacks < 5:
+				spirit_double_stacks += 1
+				spirit_count *= 2
+				spirit_changed.emit(spirit_count, spirit_interval)
 		"outer_ring":
 			orbit_rings = mini(2, orbit_rings + 1)
 			blades_changed.emit(orbit_count, orbit_rings)
-		"sword_spirit":
-			sword_spirit_unlocked = true
-			spirit_timer = minf(spirit_timer, 1.0)
-			spirit_changed.emit(spirit_count, spirit_interval)
-		"spirit_count":
-			spirit_count = mini(10, spirit_count + 1)
-			spirit_changed.emit(spirit_count, spirit_interval)
+		"orbit_range":
+			if orbit_range_stacks < 5:
+				orbit_range_stacks += 1
+				orbit_range_mult = 1.0 + orbit_range_stacks * 0.05
+				blades_changed.emit(orbit_count, orbit_rings)
+				queue_redraw()
 		"spirit_rate":
 			spirit_interval = maxf(0.55, spirit_interval / 1.25)
 			spirit_changed.emit(spirit_count, spirit_interval)
 		"spirit_power":
 			spirit_damage_mult *= 1.3
 		"impact":
-			blade_knockback = 56.0
+			blade_knockback = 26.0
 
 func _draw() -> void:
 	var c := Color("#57d6be") if invulnerable <= 0 else Color("#e7fff9")
 	draw_circle(Vector2.ZERO, 18 + sin(glow_phase * 5.0) * 1.5, Color(c, 0.12))
 	draw_arc(Vector2.ZERO, 17, 0, TAU, 24, Color(c, 0.45), 2)
-	draw_line(Vector2.ZERO, aim_dir * 27, Color(get_weapon().tint, 0.55), 2)
+	draw_line(Vector2.ZERO, aim_dir * 27, Color(orbit_weapon_tint, 0.55), 2)
 	for ring in orbit_rings:
 		draw_arc(Vector2.ZERO, ring_radius(ring), 0, TAU, 48, Color(0.94, 0.74, 0.39, 0.10 - ring * 0.02), 1.4)
+	var effect_radius := ring_radius(0)
+	if flame_talent:
+		draw_arc(Vector2.ZERO, effect_radius + 12.0, orbit_angle * 0.2, orbit_angle * 0.2 + TAU, 48, Color(1.0, 0.32, 0.06, 0.14), 4.0)
+		for i in 28:
+			var a := orbit_angle * 0.35 + TAU * i / 28.0
+			var flicker := 0.6 + 0.4 * sin(glow_phase * 9.0 + i * 1.7)
+			var p := Vector2.RIGHT.rotated(a) * (effect_radius + 8.0 + sin(glow_phase * 6.0 + i) * 5.0)
+			draw_circle(p, 2.5 + flicker * 3.0, Color(1.0, 0.30, 0.05, 0.26 * flicker))
+			draw_circle(p, 1.2 + flicker * 1.4, Color(1.0, 0.85, 0.40, 0.65 * flicker))
+	if wind_talent:
+		var start := orbit_angle * 1.6
+		draw_arc(Vector2.ZERO, effect_radius + 32.0, start, start + PI * 1.35, 40, Color(0.45, 0.95, 0.72, 0.40), 3.0)
+		draw_arc(Vector2.ZERO, effect_radius + 22.0, -start, -start + PI * 1.0, 32, Color(0.75, 1.0, 0.9, 0.30), 2.0)
+		draw_arc(Vector2.ZERO, effect_radius + 42.0, start + PI * 0.4, start + PI * 1.1, 28, Color(0.55, 1.0, 0.82, 0.18), 1.5)
+	if thunder_talent:
+		for i in 8:
+			var a := orbit_angle * 0.8 + TAU * i / 8.0
+			var p := Vector2.RIGHT.rotated(a) * (effect_radius + 18.0)
+			var flicker := 0.5 + 0.5 * sin(glow_phase * 13.0 + i * 2.1)
+			var tangent := Vector2.RIGHT.rotated(a + PI * 0.5)
+			var tip := p + tangent * (10.0 + flicker * 14.0)
+			draw_line(p, tip, Color(0.65, 0.86, 1.0, 0.45 + flicker * 0.35), 2.0)
+			draw_line(tip, tip + Vector2.RIGHT.rotated(a - 0.8) * 8.0, Color(0.9, 0.97, 1.0, 0.35 + flicker * 0.3), 1.5)
+			if flicker > 0.75:
+				draw_circle(tip, 2.2, Color(0.85, 0.95, 1.0, 0.7))
+
+class DashGhost extends Sprite2D:
+	var life := 0.24
+	var total := 0.24
+	func setup(pos: Vector2, tex: Texture2D, flip: bool, body_scale: Vector2, tint: Color) -> void:
+		texture = tex
+		global_position = pos
+		flip_h = flip
+		scale = body_scale
+		modulate = tint
+		z_index = 19
+	func _process(delta: float) -> void:
+		life -= delta
+		modulate.a = clampf(life / total, 0.0, 1.0) * 0.45
+		if life <= 0.0:
+			queue_free()
 
 class BladeRing extends Node2D:
 	var life := 0.4

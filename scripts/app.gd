@@ -1,6 +1,7 @@
 extends Node
 
 const GAME_SCRIPT = preload("res://scripts/game.gd")
+const CITY_SCRIPT = preload("res://scripts/city.gd")
 const WOOD_THEME = preload("res://addons/pixel_ui/themes/wood.tres")
 const FOREST_PREVIEW = preload("res://assets/ui/forest_preview.png")
 const DUNGEON_PREVIEW = preload("res://assets/ui/dungeon_preview.png")
@@ -8,6 +9,7 @@ const FORGE_PREVIEW = preload("res://assets/ui/forge_preview.png")
 const MAIN_COVER = preload("res://assets/ui/main_cover.png")
 
 var current_game: Node
+var current_city: Node
 var menu_layer: CanvasLayer
 var ui_font: SystemFont
 var start_blades := -1
@@ -21,6 +23,12 @@ func _ready() -> void:
 			selected_level = int(argument.trim_prefix("level="))
 		elif argument.begins_with("orbit="):
 			start_blades = int(argument.trim_prefix("orbit="))
+	if OS.get_cmdline_user_args().has("city_demo"):
+		start_city()
+		return
+	if OS.get_cmdline_user_args().has("dungeon_demo"):
+		start_dungeon()
+		return
 	if selected_level >= 0:
 		start_level(clampi(selected_level, 0, 2))
 	else:
@@ -43,9 +51,11 @@ func show_main_menu() -> void:
 	shade.color = Color(0.02, 0.03, 0.05, 0.55)
 	menu_layer.add_child(shade)
 	var title := Label.new()
-	title.text = "一匹羊的冒险"
-	title.position = Vector2(108, 88)
-	title.add_theme_font_size_override("font_size", 64)
+	title.text = "修仙纯阳"
+	title.position = Vector2(600, 600)
+	title.size = Vector2(400, 70)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 56)
 	title.add_theme_color_override("font_color", Color("#ffe1a0"))
 	title.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.03, 0.95))
 	title.add_theme_constant_override("outline_size", 8)
@@ -53,40 +63,16 @@ func show_main_menu() -> void:
 	title.add_theme_constant_override("shadow_offset_x", 4)
 	title.add_theme_constant_override("shadow_offset_y", 4)
 	menu_layer.add_child(title)
-	var subtitle := Label.new()
-	subtitle.text = "像素动作肉鸽 · 无限世界"
-	subtitle.position = Vector2(118, 180)
-	subtitle.add_theme_font_size_override("font_size", 22)
-	subtitle.add_theme_color_override("font_color", Color("#f0f4e8"))
-	subtitle.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.05, 0.9))
-	subtitle.add_theme_constant_override("outline_size", 5)
-	menu_layer.add_child(subtitle)
-	var prompt := Label.new()
-	prompt.text = "区域 1000 × 1000 米 · 出生在 (1,1) 地牢区域"
-	prompt.position = Vector2(118, 250)
-	prompt.add_theme_font_size_override("font_size", 19)
-	prompt.add_theme_color_override("font_color", Color("#ffd88a"))
-	prompt.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.05, 0.9))
-	prompt.add_theme_constant_override("outline_size", 4)
-	menu_layer.add_child(prompt)
 	var start_button := Button.new()
 	start_button.text = "开 始 冒 险"
-	start_button.position = Vector2(118, 310)
-	start_button.size = Vector2(320, 76)
+	start_button.position = Vector2(660, 686)
+	start_button.size = Vector2(280, 64)
 	start_button.theme = WOOD_THEME
-	start_button.add_theme_font_size_override("font_size", 28)
-	start_button.pressed.connect(start_level.bind(0))
+	start_button.add_theme_font_size_override("font_size", 26)
+	start_button.pressed.connect(start_city)
 	menu_layer.add_child(start_button)
-	var world_hint := Label.new()
-	world_hint.text = "默认武器：弧光战弓\n鼠标瞄准，角色会自动连续攻击\n按 M 打开世界地图"
-	world_hint.position = Vector2(120, 420)
-	world_hint.add_theme_font_size_override("font_size", 17)
-	world_hint.add_theme_color_override("font_color", Color("#e2ece4"))
-	world_hint.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.05, 0.85))
-	world_hint.add_theme_constant_override("outline_size", 4)
-	menu_layer.add_child(world_hint)
 	var controls := Label.new()
-	controls.text = "WASD 移动   鼠标瞄准（自动攻击）   SPACE 闪避   拾取武器增强环绕剑   M 世界地图"
+	controls.text = "WASD 移动   鼠标瞄准   SPACE 闪避   拾取武器增强环绕剑   M 世界地图"
 	controls.position = Vector2(110, 820)
 	controls.add_theme_font_size_override("font_size", 15)
 	controls.add_theme_color_override("font_color", Color("#d6e5d5"))
@@ -141,6 +127,32 @@ func create_level_card(index: int, data: Dictionary) -> void:
 	button.add_theme_font_size_override("font_size", 16)
 	button.pressed.connect(start_level.bind(index))
 	panel.add_child(button)
+
+func start_city() -> void:
+	if is_instance_valid(menu_layer):
+		menu_layer.queue_free()
+	if is_instance_valid(current_game):
+		current_game.queue_free()
+		current_game = null
+	if is_instance_valid(current_city):
+		current_city.queue_free()
+	current_city = CITY_SCRIPT.new()
+	current_city.enter_dungeon.connect(start_dungeon)
+	current_city.return_to_menu.connect(show_main_menu)
+	add_child(current_city)
+
+func start_dungeon() -> void:
+	if is_instance_valid(current_city):
+		current_city.queue_free()
+		current_city = null
+	if is_instance_valid(current_game):
+		current_game.queue_free()
+	current_game = GAME_SCRIPT.new()
+	current_game.dungeon_mode = true
+	current_game.return_to_city.connect(start_city)
+	current_game.return_to_menu.connect(start_city)
+	current_game.restart_dungeon_requested.connect(start_dungeon)
+	add_child(current_game)
 
 func start_level(level_id: int) -> void:
 	if is_instance_valid(menu_layer):

@@ -55,7 +55,7 @@ func biome_for_region(rx: int, ry: int) -> int:
 	if n > 0.55:
 		return 0
 	if n < -0.35:
-		return 2
+		return 1
 	return 1
 
 func biome_at_world(pos: Vector2) -> int:
@@ -112,19 +112,19 @@ func draw_floor_tile(tx: int, ty: int, biome: int) -> void:
 		_:
 			var h := hash2(tx, ty, 3)
 			var texture := FORGE_FLOOR if (tx * 3 + ty) % 11 != 0 else FORGE_FLOOR_ALT
-			draw_texture_rect(texture, rect, false, Color("#6e3a31") if h % 4 != 0 else Color("#5c2f2a"))
-			if h % 9 == 0:
+			draw_texture_rect(texture, rect, false, Color("#4a1a15") if h % 4 != 0 else Color("#38110e"))
+			if h % 14 == 0:
 				var start_point := Vector2(tx * TILE + float(h % 50), ty * TILE + 8)
 				var end_point := Vector2(tx * TILE + 30 + float((h >> 6) % 40), ty * TILE + 72)
-				draw_line(start_point, end_point, Color(0.35, 0.06, 0.03, 0.75), 3.0)
-				draw_line(start_point, end_point, Color(1.0, 0.42, 0.12, 0.45), 1.5)
-			if h % 131 == 0:
+				draw_line(start_point, end_point, Color(0.30, 0.05, 0.03, 0.55), 2.5)
+				draw_line(start_point, end_point, Color(1.0, 0.38, 0.10, 0.32), 1.2)
+			if h % 211 == 0:
 				var pool := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
-				draw_circle(pool, 34, Color("#2a0d09"))
-				draw_circle(pool, 27, Color(0.95, 0.30, 0.08, 0.55))
-				draw_circle(pool, 30, Color(1.0, 0.55, 0.18, 0.22))
-			if h % 5 == 0:
-				draw_line(Vector2(tx * TILE + 12, ty * TILE + 18), Vector2(tx * TILE + 58, ty * TILE + 66), Color(0.15, 0.03, 0.02, 0.6), 2.0)
+				draw_circle(pool, 28, Color("#240b08"))
+				draw_circle(pool, 22, Color(0.95, 0.30, 0.08, 0.42))
+				draw_circle(pool, 26, Color(1.0, 0.55, 0.18, 0.16))
+			if h % 7 == 0:
+				draw_line(Vector2(tx * TILE + 12, ty * TILE + 18), Vector2(tx * TILE + 58, ty * TILE + 66), Color(0.12, 0.02, 0.02, 0.45), 2.0)
 
 func draw_prop_tile(tx: int, ty: int, biome: int) -> void:
 	if near_spawn(tx, ty):
@@ -171,15 +171,15 @@ func draw_prop_tile(tx: int, ty: int, biome: int) -> void:
 			if roll < 40:
 				draw_texture_rect(STONE, Rect2(center - Vector2(40, 40), Vector2(80, 80)), false, Color("#5e2f2c"))
 				draw_texture_rect(STONE, Rect2(center - Vector2(40, -38), Vector2(80, 80)), false, Color("#4a2525"))
-			elif roll < 78:
-				draw_texture_rect(CORE, Rect2(center - Vector2(36, 36), Vector2(72, 72)), false, Color("#ff9a62"))
-				draw_circle(center, 58, Color(1.0, 0.35, 0.12, 0.12))
-				draw_circle(center, 30, Color(1.0, 0.55, 0.2, 0.16))
-			elif roll < 96:
+			elif roll < 64:
+				draw_texture_rect(CORE, Rect2(center - Vector2(34, 34), Vector2(68, 68)), false, Color("#e88754"))
+				draw_circle(center, 44, Color(1.0, 0.35, 0.12, 0.08))
+				draw_circle(center, 24, Color(1.0, 0.55, 0.2, 0.11))
+			elif roll < 84:
 				draw_texture_rect(CRATE, Rect2(center - Vector2(28, 28), Vector2(56, 56)), false, Color("#9c5a45"))
-			elif roll < 104:
+			elif roll < 94:
 				draw_texture_rect(TORCH, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false, Color("#ffb278"))
-				draw_circle(center, 44, Color(1.0, 0.4, 0.12, 0.14))
+				draw_circle(center, 32, Color(1.0, 0.4, 0.12, 0.10))
 
 func draw_fireflies(cam: Vector2) -> void:
 	var cell := 240.0

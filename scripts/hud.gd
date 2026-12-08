@@ -5,17 +5,21 @@ signal upgrade_selected(id: String)
 signal restart_requested
 signal menu_requested
 signal next_requested
+signal city_requested
 
 const WOOD_THEME = preload("res://addons/pixel_ui/themes/wood.tres")
 const BAR_RED = preload("res://addons/pixel_ui/bars/bar_red.png")
 const BAR_GREEN = preload("res://addons/pixel_ui/bars/bar_green.png")
 const BAR_BLUE = preload("res://addons/pixel_ui/bars/bar_blue.png")
 const BAR_GOLD = preload("res://addons/pixel_ui/bars/bar_gold.png")
+const ICON_IRON = preload("res://addons/pixel_ui/icons/sword.png")
+const ICON_GEM = preload("res://addons/pixel_ui/icons/gem.png")
+const ICON_POTION = preload("res://addons/pixel_ui/icons/potion.png")
+const ICON_COIN = preload("res://addons/pixel_ui/icons/coin.png")
 const PROGRESS_BG = preload("res://addons/pixel_ui/themes/wood/progress_bg.png")
 
 var hp_bar: ProgressBar
 var xp_bar: ProgressBar
-var dash_bar: ProgressBar
 var ability_bar: ProgressBar
 var time_label: Label
 var wave_label: Label
@@ -23,16 +27,29 @@ var kill_label: Label
 var boss_stage_label: Label
 var distance_label: Label
 var weapon_label: Label
+var orbit_weapon_name := "雷鸣剑"
+var orbit_weapon_tint := Color("#7fc8ff")
+var skin_buttons: Dictionary = {}
+var skin_panel: Control
 var blade_label: Label
 var strength_label: Label
 var spirit_label: Label
 var hp_text_label: Label
+var xp_text_label: Label
 var player_level_label: Label
 var boss_bar: ProgressBar
 var boss_name_label: Label
+var dungeon_label: Label
+var dungeon_map: Control
+var dungeon_mode := false
+var map_frame: Panel
+var bag_root: Control
+var bag_slots: Array[Label] = []
+var bag_gold_label: Label
 var upgrade_panel: ColorRect
 var upgrade_queue: Array = []
 var end_panel: ColorRect
+var pause_panel: Control
 var world_map: Control
 var minimap: Control
 var ui_font: SystemFont
@@ -51,19 +68,31 @@ var upgrade_data := {
 	"vitality":{"name":"心炉外壳","desc":"最大生命 +25，并恢复 25","icon":"+"},
 	"agility":{"name":"闪避之心","desc":"闪避冷却 -12%","icon":"◇"},
 	"range_up":{"name":"千里锋芒","desc":"普攻射程与近战范围 +20%","icon":"↗"},
-	"blade_size":{"name":"巨剑术","desc":"飞剑体积 +20%，命中范围同步提升","icon":"↑"},
-	"swift":{"name":"疾风之靴","desc":"移动速度 +35","icon":"»"},
+	"blade_size":{"name":"巨剑术","desc":"环绕剑体积与判定 +25%，飞剑 +5%；最多 5 层，最高 3.05 倍","icon":"↑"},
+	"magnet_range":{"name":"引力扩容","desc":"飞剑自动吸附范围 +1 米","icon":"◎"},
+	"kill_damage":{"name":"嗜战锋芒","desc":"每击杀 1 个敌人，伤害 +0.1%（永久叠加）","icon":"▲"},
+	"kill_spin":{"name":"旋风永动","desc":"每击杀 1 个敌人，环绕剑转速 +0.1%（永久叠加）","icon":"↻"},
+	"kill_speed":{"name":"猎风疾行","desc":"每击杀 1 个敌人，移动速度 +0.1%（永久叠加）","icon":"➤"},
+	"flame_talent":{"name":"火焰附魔","desc":"环绕剑命中附加 3 秒灼烧；内圈显示火焰","icon":"▲"},
+	"wind_talent":{"name":"风压剑","desc":"环绕剑命中击退怪物；内圈显示旋风","icon":"↻"},
+	"thunder_talent":{"name":"雷电附魔","desc":"环绕剑命中 22% 概率落雷；内圈显示闪电","icon":"ϟ"},
+	"crit_thunder":{"name":"暴击引雷","desc":"环绕剑暴击时必定触发一次落雷","icon":"ϟ"},
+	"spirit_thunder":{"name":"追击引雷","desc":"剑灵飞剑命中时触发落雷","icon":"ϟ"},
+	"dash_thunder":{"name":"闪避引雷","desc":"闪避时对最近的一个敌人落雷","icon":"ϟ"},
+	"dash_charge":{"name":"连续闪避","desc":"每层 +1 次无 CD 连续闪避；最多 5 层","icon":"»"},
+	"dash_light":{"name":"轻盈步伐","desc":"闪避冷却减半，可叠加，最低 25%","icon":"➤"},
+	"dash_distance":{"name":"疾影距离","desc":"闪避距离每层 +10%，最多 5 层","icon":"→"},
+	"swift":{"name":"闪避之靴","desc":"闪避期间无敌，并留下残影","icon":"»"},
 	"spin":{"name":"疾旋核心","desc":"环绕剑旋转速度 +25%","icon":"↻"},
 	"leech":{"name":"回声虹吸","desc":"获得 2.5% 生命汲取","icon":"◉"},
 	"orbit": {"name":"护体圆盘","desc":"增加一个环绕伤害圆盘","icon":"○"},
-	"orbit_double":{"name":"剑轮翻倍","desc":"环绕剑数量翻倍，不设上限","icon":"◎"},
-	"spirit_double":{"name":"剑灵倍增","desc":"自动飞剑数量翻倍，上限 10 把","icon":"✦"},
-	"outer_ring":{"name":"外环共鸣","desc":"增加一圈环绕剑","icon":"◎"},
-	"sword_spirit":{"name":"剑灵契约","desc":"解锁飞剑：每 3.5 秒自动射向最近敌人","icon":"✦"},
-	"spirit_count":{"name":"剑灵分身","desc":"飞剑数量 +1","icon":"⁂"},
+	"orbit_double":{"name":"剑轮翻倍","desc":"环绕剑数量翻倍，受当前圈数容量限制","icon":"◎"},
+	"spirit_double":{"name":"剑灵倍增","desc":"自动飞剑数量翻倍；最多 5 层，最高 32 把","icon":"✦"},
+	"outer_ring":{"name":"外环共鸣","desc":"解锁第二圈飞剑；最多 2 圈","icon":"◎"},
+	"orbit_range":{"name":"环域扩张","desc":"轨道范围 +5%，同时每圈容量 +5%；最多 5 层","icon":"◌"},
 	"spirit_rate":{"name":"剑灵疾风","desc":"飞剑频率 +25%","icon":"≫"},
 	"spirit_power":{"name":"剑灵锋锐","desc":"飞剑伤害 +30%","icon":"✧"},
-	"impact":{"name":"震荡冲击","desc":"环绕剑与飞剑命中时击退怪物约一个身位","icon":"➤"},
+	"impact":{"name":"震荡冲击","desc":"击退约一个小怪身位；BOSS 击退大幅减弱","icon":"➤"},
 	"blade_power":{"name":"刃锋淬火","desc":"环绕剑伤害 +25%","icon":"†"},
 	"blade_crit":{"name":"致命锋刃","desc":"环绕剑暴击率 +10%（暴击 1.8 倍）","icon":"✶"},
 	"blade_strength":{"name":"精钢剑胚","desc":"飞剑强度上限 +35%，并回满所有飞剑","icon":"◆"}
@@ -74,6 +103,47 @@ func _ready() -> void:
 	ui_font = SystemFont.new()
 	ui_font.font_names = PackedStringArray(["Microsoft YaHei", "Microsoft JhengHei", "Noto Sans CJK SC"])
 	build_ui()
+
+func build_skin_selector() -> void:
+	var panel := ColorRect.new()
+	skin_panel = panel
+	panel.color = Color(0.02, 0.04, 0.05, 0.72)
+	panel.position = Vector2(22, 300)
+	panel.size = Vector2(118, 196)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	var heading := label("剑刃外观", 13, Color("#ffd478"))
+	heading.position = Vector2(12, 6)
+	panel.add_child(heading)
+	var skins := [
+		{"id": "default", "text": "默认"},
+		{"id": "flame", "text": "灼焰"},
+		{"id": "wind", "text": "风卷"},
+		{"id": "thunder", "text": "雷鸣"},
+	]
+	for i in skins.size():
+		var data: Dictionary = skins[i]
+		var button := Button.new()
+		button.text = str(data["text"])
+		button.theme = WOOD_THEME
+		button.position = Vector2(10, 28 + i * 40)
+		button.size = Vector2(98, 32)
+		button.add_theme_font_size_override("font_size", 13)
+		button.pressed.connect(_select_skin.bind(str(data["id"])))
+		panel.add_child(button)
+		skin_buttons[str(data["id"])] = button
+	_highlight_skin("thunder")
+
+func _select_skin(id: String) -> void:
+	if is_instance_valid(player):
+		player.set_orbit_weapon(id)
+	_highlight_skin(id)
+
+func _highlight_skin(id: String) -> void:
+	for key in skin_buttons.keys():
+		var button: Button = skin_buttons[key]
+		if is_instance_valid(button):
+			button.modulate = Color(1.0, 0.95, 0.65) if key == id else Color(0.78, 0.84, 0.82)
 
 func label(text: String, size := 12, color := Color.WHITE) -> Label:
 	var l := Label.new()
@@ -101,18 +171,18 @@ func tex_bar(texture: Texture2D, tint := Color.WHITE) -> StyleBoxTexture:
 
 func build_ui() -> void:
 	var panel := Panel.new()
-	panel.position = Vector2(446, 798)
-	panel.size = Vector2(708, 92)
+	panel.position = Vector2(560, 806)
+	panel.size = Vector2(480, 76)
 	panel.theme = WOOD_THEME
 	add_child(panel)
 	var inner := ColorRect.new()
 	inner.position = Vector2(8, 8)
-	inner.size = Vector2(692, 76)
+	inner.size = Vector2(464, 60)
 	inner.color = Color(0.03, 0.06, 0.07, 0.9)
 	panel.add_child(inner)
 	hp_bar = ProgressBar.new()
-	hp_bar.position = Vector2(16, 12)
-	hp_bar.size = Vector2(210, 12)
+	hp_bar.position = Vector2(16, 10)
+	hp_bar.size = Vector2(430, 16)
 	hp_bar.max_value = 100
 	hp_bar.value = 100
 	hp_bar.show_percentage = false
@@ -120,11 +190,14 @@ func build_ui() -> void:
 	hp_bar.add_theme_stylebox_override("fill", tex_bar(BAR_RED))
 	panel.add_child(hp_bar)
 	hp_text_label = label("生命 100/100", 12, Color("#fff1e8"))
-	hp_text_label.position = Vector2(16, 28)
+	hp_text_label.position = Vector2(16, 9)
+	hp_text_label.size = Vector2(430, 18)
+	hp_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hp_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(hp_text_label)
 	xp_bar = ProgressBar.new()
-	xp_bar.position = Vector2(16, 50)
-	xp_bar.size = Vector2(210, 6)
+	xp_bar.position = Vector2(16, 40)
+	xp_bar.size = Vector2(430, 5)
 	xp_bar.max_value = 30
 	xp_bar.value = 0
 	xp_bar.show_percentage = false
@@ -132,70 +205,98 @@ func build_ui() -> void:
 	xp_bar.add_theme_stylebox_override("fill", tex_bar(BAR_GREEN))
 	panel.add_child(xp_bar)
 	player_level_label = label("Lv.1", 11, Color("#9fe8ff"))
-	player_level_label.position = Vector2(16, 60)
+	player_level_label.position = Vector2(16, 49)
 	panel.add_child(player_level_label)
-	weapon_label = label("弧光战弓", 14, Color("#ffd788"))
+	xp_text_label = label("经验 0/30", 11, Color("#bfe8a8"))
+	xp_text_label.position = Vector2(62, 48)
+	panel.add_child(xp_text_label)
+	weapon_label = label("余烬短剑", 14, Color("#ffd788"))
 	weapon_label.position = Vector2(246, 8)
+	weapon_label.visible = false
 	panel.add_child(weapon_label)
 	blade_label = label("剑 ×2 · 1环", 12, Color("#ffd478"))
 	blade_label.position = Vector2(246, 30)
+	blade_label.visible = false
 	panel.add_child(blade_label)
 	strength_label = label("强度30/30", 12, Color("#ffb070"))
 	strength_label.position = Vector2(246, 48)
+	strength_label.visible = false
 	panel.add_child(strength_label)
 	spirit_label = label("", 10, Color("#9fe8ff"))
 	spirit_label.position = Vector2(246, 66)
+	spirit_label.visible = false
 	panel.add_child(spirit_label)
-	time_label = label("00:00", 13, Color("#ffffff"))
-	time_label.position = Vector2(404, 8)
+	time_label = label("00:00", 18, Color("#ffffff"))
+	time_label.position = Vector2(500, 8)
+	time_label.visible = false
 	panel.add_child(time_label)
-	wave_label = label("波次 1", 12, Color("#8fe8d8"))
-	wave_label.position = Vector2(404, 30)
+	wave_label = label("波次 1", 13, Color("#8fe8d8"))
+	wave_label.position = Vector2(500, 40)
+	wave_label.visible = false
 	panel.add_child(wave_label)
 	kill_label = label("击破 0", 12, Color("#c9d6d4"))
 	kill_label.position = Vector2(466, 30)
+	kill_label.visible = false
 	panel.add_child(kill_label)
 	distance_label = label("0m · 领主50m", 11, Color("#a9e4ff"))
 	distance_label.position = Vector2(404, 48)
+	distance_label.visible = false
 	panel.add_child(distance_label)
 	boss_stage_label = label("领主 × 0", 11, Color("#ffd478"))
 	boss_stage_label.position = Vector2(404, 64)
+	boss_stage_label.visible = false
 	panel.add_child(boss_stage_label)
-	var dash_label := label("SPACE", 11, Color("#d8fff8"))
-	dash_label.position = Vector2(556, 8)
-	panel.add_child(dash_label)
-	dash_bar = ProgressBar.new()
-	dash_bar.position = Vector2(556, 22)
-	dash_bar.size = Vector2(60, 6)
-	dash_bar.max_value = 1
-	dash_bar.value = 1
-	dash_bar.show_percentage = false
-	dash_bar.add_theme_stylebox_override("background", tex_bar(PROGRESS_BG))
-	dash_bar.add_theme_stylebox_override("fill", tex_bar(BAR_BLUE))
-	panel.add_child(dash_bar)
-	var ability_label := label("RMB", 11, Color("#ffdca8"))
-	ability_label.position = Vector2(624, 8)
-	panel.add_child(ability_label)
-	ability_bar = ProgressBar.new()
-	ability_bar.position = Vector2(624, 22)
-	ability_bar.size = Vector2(60, 6)
-	ability_bar.max_value = 1
-	ability_bar.value = 1
-	ability_bar.show_percentage = false
-	ability_bar.add_theme_stylebox_override("background", tex_bar(PROGRESS_BG))
-	ability_bar.add_theme_stylebox_override("fill", tex_bar(BAR_GOLD))
-	panel.add_child(ability_bar)
 	var map_hint := label("M 世界地图", 10, Color("#b9c8c4"))
 	map_hint.position = Vector2(556, 38)
+	map_hint.visible = false
 	panel.add_child(map_hint)
-	var auto_label := label("自动攻击 ON", 10, Color("#8fe8d8"))
+	var auto_label := label("普攻关闭 · 飞剑输出", 10, Color("#8fe8d8"))
 	auto_label.position = Vector2(556, 54)
+	auto_label.visible = false
 	panel.add_child(auto_label)
 	boss_name_label = label("", 12, Color("#ffd9a0"))
 	boss_name_label.position = Vector2(550, 8)
 	boss_name_label.size = Vector2(500, 16)
 	boss_name_label.visible = false
 	add_child(boss_name_label)
+	dungeon_label = label("", 18, Color("#ffe3a2"))
+	dungeon_label.position = Vector2(650, 50)
+	dungeon_label.size = Vector2(300, 30)
+	dungeon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dungeon_label.visible = false
+	add_child(dungeon_label)
+	bag_root = Control.new()
+	bag_root.position = Vector2(1200, 50)
+	bag_root.size = Vector2(350, 44)
+	bag_root.visible = false
+	add_child(bag_root)
+	var gold_icon := TextureRect.new()
+	gold_icon.texture = ICON_COIN
+	gold_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	gold_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	gold_icon.position = Vector2(0, 4)
+	gold_icon.size = Vector2(24, 24)
+	bag_root.add_child(gold_icon)
+	bag_gold_label = label("0", 15, Color("#ffd36b"))
+	bag_gold_label.position = Vector2(28, 4)
+	bag_gold_label.size = Vector2(50, 24)
+	bag_root.add_child(bag_gold_label)
+	var material_names := ["灵石", "妖丹", "玄铁"]
+	var icons := [ICON_GEM, ICON_POTION, ICON_IRON]
+	for i in material_names.size():
+		var ix := 80.0 + i * 90.0
+		var icon := TextureRect.new()
+		icon.texture = icons[i]
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.position = Vector2(ix, 4)
+		icon.size = Vector2(32, 32)
+		bag_root.add_child(icon)
+		var slot_label := label("0", 15, Color("#e6f2eb"))
+		slot_label.position = Vector2(ix + 36, 6)
+		slot_label.size = Vector2(44, 24)
+		bag_root.add_child(slot_label)
+		bag_slots.append(slot_label)
 	boss_bar = ProgressBar.new()
 	boss_bar.position = Vector2(550, 26)
 	boss_bar.size = Vector2(500, 12)
@@ -204,32 +305,65 @@ func build_ui() -> void:
 	boss_bar.add_theme_stylebox_override("background", tex_bar(PROGRESS_BG))
 	boss_bar.add_theme_stylebox_override("fill", tex_bar(BAR_RED))
 	add_child(boss_bar)
-	var map_frame := Panel.new()
-	map_frame.position = Vector2(1414, 10)
-	map_frame.size = Vector2(172, 182)
+	map_frame = Panel.new()
+	map_frame.position = Vector2(1452, 10)
+	map_frame.size = Vector2(136, 142)
 	map_frame.theme = WOOD_THEME
 	add_child(map_frame)
 	minimap = Minimap.new()
 	minimap.font = ui_font
 	minimap.world = world
 	minimap.player = player
-	minimap.position = Vector2(1419, 15)
-	minimap.size = Vector2(162, 172)
+	minimap.position = Vector2(1457, 15)
+	minimap.size = Vector2(126, 132)
 	add_child(minimap)
+	dungeon_map = DungeonMap.new()
+	dungeon_map.position = Vector2(14, 14)
+	dungeon_map.size = Vector2(448, 78)
+	dungeon_map.player = player
+	dungeon_map.font = ui_font
+	dungeon_map.visible = false
+	add_child(dungeon_map)
 	update_minimap_refs()
+
+func setup_dungeon_map(path_points: PackedVector2Array, mini_points: Array, final_point: Vector2, stage: int) -> void:
+	dungeon_mode = true
+	if is_instance_valid(map_frame):
+		map_frame.visible = false
+	if is_instance_valid(minimap):
+		minimap.visible = false
+	if is_instance_valid(dungeon_map):
+		dungeon_map.visible = true
+		dungeon_map.path_points = path_points
+		dungeon_map.mini_points = mini_points
+		dungeon_map.final_point = final_point
+		dungeon_map.stage = stage
+		dungeon_map.player = player
+		dungeon_map.queue_redraw()
 
 func update_minimap_refs() -> void:
 	if is_instance_valid(minimap):
 		minimap.world = world
 		minimap.player = player
 		minimap.queue_redraw()
+	if is_instance_valid(dungeon_map):
+		dungeon_map.player = player
 
 func _unhandled_input(event: InputEvent) -> void:
+	if dungeon_mode and event.is_action_pressed("ui_cancel") and not is_instance_valid(end_panel):
+		if is_instance_valid(pause_panel):
+			_close_pause_menu()
+		else:
+			_open_pause_menu()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("map"):
 		toggle_world_map()
 		get_viewport().set_input_as_handled()
 
 func toggle_world_map() -> void:
+	if dungeon_mode:
+		return
 	if is_instance_valid(upgrade_panel) or is_instance_valid(end_panel):
 		return
 	if is_instance_valid(world_map):
@@ -277,9 +411,15 @@ func set_spirit(count: int, interval: float) -> void:
 func set_weapon(weapon: WeaponData, slot: int) -> void:
 	if not is_instance_valid(weapon_label):
 		return
-	var type_text := "近战" if weapon.weapon_type == WeaponData.WeaponType.MELEE else "远程"
-	weapon_label.text = "%d %s · %s" % [slot + 1, weapon.display_name, type_text]
-	weapon_label.add_theme_color_override("font_color", weapon.tint)
+	weapon_label.text = orbit_weapon_name
+	weapon_label.add_theme_color_override("font_color", orbit_weapon_tint)
+
+func set_orbit_weapon_name(name: String, tint: Color) -> void:
+	orbit_weapon_name = name
+	orbit_weapon_tint = tint
+	if is_instance_valid(weapon_label):
+		weapon_label.text = name
+		weapon_label.add_theme_color_override("font_color", tint)
 
 func update_status(hp: float, max_hp: float, xp: int, xp_needed: int, elapsed: float, wave: int, kills: int) -> void:
 	hp_bar.max_value = max_hp
@@ -288,14 +428,41 @@ func update_status(hp: float, max_hp: float, xp: int, xp_needed: int, elapsed: f
 	xp_bar.value = xp
 	if is_instance_valid(hp_text_label):
 		hp_text_label.text = "生命 %d/%d" % [int(hp), int(max_hp)]
+	if is_instance_valid(xp_text_label):
+		xp_text_label.text = "经验 %d/%d" % [xp, xp_needed]
 	var sec := int(elapsed)
 	time_label.text = "%02d:%02d" % [sec / 60, sec % 60]
 	wave_label.text = "波次 %d" % wave
-	kill_label.text = "击破 %d" % kills
+	if is_instance_valid(kill_label):
+		kill_label.text = "击破 %d" % kills
 
-func set_cooldowns(dash: float, ability: float) -> void:
-	dash_bar.value = dash
-	ability_bar.value = ability
+func set_dungeon_time(seconds: float, final_boss: bool, stage := 1) -> void:
+	if not is_instance_valid(dungeon_label):
+		return
+	dungeon_label.visible = true
+	var sec := int(seconds)
+	var minute := sec / 60
+	dungeon_label.text = "第 %d 关 · 历练 %02d:%02d · 第 %d 分钟" % [stage, sec / 60, sec % 60, minute]
+	if final_boss:
+		dungeon_label.text = "第 %d 关 · 最终 BOSS · 击败后返回主城" % stage
+		dungeon_label.add_theme_color_override("font_color", Color("#ff9a62"))
+
+func set_bag(materials: Dictionary, gold: int) -> void:
+	if not is_instance_valid(bag_root):
+		return
+	bag_root.visible = true
+	bag_gold_label.text = str(gold)
+	var names := ["灵石", "妖丹", "玄铁"]
+	for i in mini(names.size(), bag_slots.size()):
+		bag_slots[i].text = str(int(materials.get(names[i], 0)))
+
+func hide_bag() -> void:
+	if is_instance_valid(bag_root):
+		bag_root.visible = false
+
+func set_cooldowns(_dash: float, ability: float) -> void:
+	if is_instance_valid(ability_bar):
+		ability_bar.value = ability
 
 func show_boss(current: float, maximum: float) -> void:
 	boss_bar.visible = true
@@ -311,12 +478,18 @@ func hide_boss() -> void:
 	boss_name_label.visible = false
 
 func show_upgrades(ids: Array[String]) -> void:
+	get_tree().paused = true
+	if is_instance_valid(skin_panel):
+		skin_panel.visible = false
 	if is_instance_valid(upgrade_panel):
 		upgrade_queue.append(ids)
 		return
 	_open_upgrade_cards(ids)
 
 func _open_upgrade_cards(ids: Array) -> void:
+	get_tree().paused = true
+	if is_instance_valid(skin_panel):
+		skin_panel.visible = false
 	upgrade_panel = ColorRect.new()
 	upgrade_panel.color = Color(0.02, 0.03, 0.04, 0.5)
 	upgrade_panel.position = Vector2.ZERO
@@ -327,7 +500,7 @@ func _open_upgrade_cards(ids: Array) -> void:
 	var heading := label("选择一项余烬刻印", 32, Color("#ffe0a0"))
 	heading.position = Vector2(640, 108)
 	upgrade_panel.add_child(heading)
-	var sub := label("战斗仍在继续 · 点击卡牌选择", 18, Color("#cfe0da"))
+	var sub := label("游戏已暂停 · 点击卡牌选择", 18, Color("#cfe0da"))
 	sub.position = Vector2(625, 154)
 	upgrade_panel.add_child(sub)
 	for i in ids.size():
@@ -356,14 +529,19 @@ func _open_upgrade_cards(ids: Array) -> void:
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(name_label)
-		var desc := label(str(data["desc"]), 18, Color("#f0f3ef"))
-		desc.position = Vector2(15, 96)
-		desc.size = Vector2(270, 116)
+		var desc := label(str(data["desc"]), 15, Color("#f0f3ef"))
 		desc.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		desc.clip_text = true
+		desc.max_lines_visible = 6
+		desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		desc.custom_minimum_size = Vector2(270, 0)
+		desc.position = Vector2(15, 96)
+		desc.size = Vector2(270, 120)
 		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		desc.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 		desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(desc)
+		desc.size = Vector2(270, 120)
 
 func _pick(id: String) -> void:
 	upgrade_selected.emit(id)
@@ -373,12 +551,70 @@ func _pick(id: String) -> void:
 	if not upgrade_queue.is_empty():
 		var next: Array = upgrade_queue.pop_front()
 		call_deferred("_open_upgrade_cards", next)
+	else:
+		get_tree().paused = false
+		if is_instance_valid(skin_panel):
+			skin_panel.visible = true
+
+func _open_pause_menu() -> void:
+	if is_instance_valid(pause_panel) or is_instance_valid(end_panel):
+		return
+	get_tree().paused = true
+	pause_panel = ColorRect.new()
+	pause_panel.color = Color(0.01, 0.02, 0.03, 0.62)
+	pause_panel.position = Vector2.ZERO
+	pause_panel.size = Vector2(1600, 900)
+	pause_panel.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
+	add_child(pause_panel)
+	var box := Panel.new()
+	box.theme = WOOD_THEME
+	box.position = Vector2(600, 300)
+	box.size = Vector2(400, 270)
+	pause_panel.add_child(box)
+	var title := Label.new()
+	title.text = "暂 停"
+	title.position = Vector2(0, 28)
+	title.size = Vector2(400, 46)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", ui_font)
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color", Color("#ffe3a2"))
+	box.add_child(title)
+	var resume := Button.new()
+	resume.text = "继续游戏"
+	resume.position = Vector2(60, 100)
+	resume.size = Vector2(280, 56)
+	resume.theme = WOOD_THEME
+	resume.add_theme_font_override("font", ui_font)
+	resume.add_theme_font_size_override("font_size", 20)
+	resume.pressed.connect(_close_pause_menu)
+	box.add_child(resume)
+	var city := Button.new()
+	city.text = "返回洞府"
+	city.position = Vector2(60, 176)
+	city.size = Vector2(280, 56)
+	city.theme = WOOD_THEME
+	city.add_theme_font_override("font", ui_font)
+	city.add_theme_font_size_override("font_size", 20)
+	city.pressed.connect(func():
+		get_tree().paused = false
+		city_requested.emit()
+	)
+	box.add_child(city)
+
+func _close_pause_menu() -> void:
+	if is_instance_valid(pause_panel):
+		pause_panel.queue_free()
+		pause_panel = null
+	get_tree().paused = false
 
 func show_end(victory: bool, elapsed: float, kills: int, level: int) -> void:
 	if is_instance_valid(upgrade_panel):
 		upgrade_panel.queue_free()
 		upgrade_panel = null
 	upgrade_queue.clear()
+	if is_instance_valid(skin_panel):
+		skin_panel.visible = false
 	get_tree().paused = true
 	end_panel = ColorRect.new()
 	end_panel.color = Color("#071014f2")
@@ -386,13 +622,36 @@ func show_end(victory: bool, elapsed: float, kills: int, level: int) -> void:
 	end_panel.size = Vector2(1600, 900)
 	end_panel.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
 	add_child(end_panel)
-	var title := label("区域净化完成" if victory else "回响中断", 34, Color("#f0bd63") if victory else Color("#ef765a"))
+	var end_title := "游戏失败"
+	if victory:
+		end_title = "历练成功" if dungeon_mode else "区域净化完成"
+	var title := label(end_title, 34, Color("#f0bd63") if victory else Color("#ef765a"))
 	title.position = Vector2(660, 200)
 	end_panel.add_child(title)
 	var stat := label("坚持时间  %02d:%02d\n击破敌人  %d\n构筑等级  %d" % [int(elapsed) / 60, int(elapsed) % 60, kills, level], 18, Color("#c8d8d7"))
 	stat.position = Vector2(700, 280)
 	stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_panel.add_child(stat)
+	if dungeon_mode:
+		var city_button := Button.new()
+		city_button.position = Vector2(560, 470)
+		city_button.size = Vector2(180, 48)
+		city_button.text = "返回洞府"
+		city_button.theme = WOOD_THEME
+		city_button.add_theme_font_size_override("font_size", 16)
+		city_button.add_theme_font_override("font", ui_font)
+		city_button.pressed.connect(func(): get_tree().paused = false; city_requested.emit())
+		end_panel.add_child(city_button)
+		var continue_button := Button.new()
+		continue_button.position = Vector2(780, 470)
+		continue_button.size = Vector2(180, 48)
+		continue_button.text = "继续下一关" if victory else "继续关卡"
+		continue_button.theme = WOOD_THEME
+		continue_button.add_theme_font_size_override("font_size", 16)
+		continue_button.add_theme_font_override("font", ui_font)
+		continue_button.pressed.connect(func(): get_tree().paused = false; restart_requested.emit())
+		end_panel.add_child(continue_button)
+		return
 	var retry := Button.new()
 	retry.position = Vector2(540, 470)
 	retry.size = Vector2(150, 44)
@@ -455,11 +714,61 @@ func show_toast(text: String, color := Color.WHITE) -> void:
 	tw.chain().tween_property(toast, "modulate:a", 0.0, 0.35)
 	tw.chain().tween_callback(toast.queue_free)
 
+class DungeonMap extends Control:
+	var player: EmberPlayer
+	var font: Font
+	var stage := 1
+	var path_points: PackedVector2Array = PackedVector2Array()
+	var mini_points: Array = []
+	var final_point := Vector2.ZERO
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _process(_delta: float) -> void:
+		queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.05, 0.86))
+		draw_line(Vector2(4, size.y - 4), Vector2(size.x - 4, size.y - 4), Color("#394d4c"), 2.0)
+		draw_line(Vector2(4, 4), Vector2(4, size.y - 4), Color("#394d4c"), 1.0)
+		draw_line(Vector2(size.x - 4, 4), Vector2(size.x - 4, size.y - 4), Color("#394d4c"), 1.0)
+		draw_string(font, Vector2(12, 18), "第 %d 关 · 25 × 250" % stage, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ffe3a2"))
+		if path_points.size() < 2:
+			return
+		var area := Rect2(24, 32, size.x - 48, size.y - 44)
+		var min_p := path_points[0]
+		var max_p := path_points[0]
+		for p in path_points:
+			min_p.x = minf(min_p.x, p.x)
+			min_p.y = minf(min_p.y, p.y)
+			max_p.x = maxf(max_p.x, p.x)
+			max_p.y = maxf(max_p.y, p.y)
+		var span := max_p - min_p
+		var scale := minf(area.size.x / maxf(1.0, span.x), area.size.y / maxf(1.0, span.y))
+		var offset := area.position + (area.size - span * scale) * 0.5
+		var map_points := PackedVector2Array()
+		for p in path_points:
+			map_points.append(offset + (p - min_p) * scale)
+		draw_polyline(map_points, Color(0.75, 0.58, 0.25, 0.65), 4.0)
+		draw_polyline(map_points, Color(1.0, 0.82, 0.4, 0.45), 1.5)
+		for mp in mini_points:
+			var p: Vector2 = offset + (mp - min_p) * scale
+			draw_circle(p, 5.0, Color("#ff9a62"))
+			draw_circle(p, 2.0, Color("#2b1110"))
+		var fp: Vector2 = offset + (final_point - min_p) * scale
+		draw_circle(fp, 7.0, Color("#ffd478"))
+		draw_circle(fp, 3.0, Color("#2b1110"))
+		if is_instance_valid(player):
+			var pp: Vector2 = offset + (player.global_position - min_p) * scale
+			draw_circle(pp, 5.0, Color("#8fe8ff"))
+			draw_circle(pp, 2.0, Color.WHITE)
+
 class Minimap extends Control:
 	var world: ArenaWorld
 	var player: EmberPlayer
 	var font: Font
-	var span := 7
+	var span := 5
 	var cell := 20.0
 
 	func _ready() -> void:
@@ -522,7 +831,7 @@ class WorldMap extends Control:
 		draw_rect(Rect2(Vector2.ZERO, view), Color(0.02, 0.04, 0.05, 0.95))
 		if is_instance_valid(font):
 			draw_string(font, Vector2(40, 42), "世界地图", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("#ffd788"))
-			draw_string(font, Vector2(40, 66), "区域 1000 × 1000 米 · 无限世界 · 按 M 关闭", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#9fb6b0"))
+			draw_string(font, Vector2(40, 66), "区域 250 × 250 米 · 无限世界 · 按 M 关闭", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#9fb6b0"))
 		if not is_instance_valid(world) or not is_instance_valid(player):
 			return
 		var region_px := world.region_pixels
