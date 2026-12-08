@@ -20,7 +20,14 @@ A playable top-down 2D pixel-art roguelite prototype built with Godot 4, featuri
 - Right mouse / left trigger: Ember Nova
 - Walk over dropped weapons to pick them up
 - `M`: toggle the world map
+- `E`: walk into an opened portal to leave the cleared level
 - `R`: restart after the run ends
+
+## Music
+
+- **Menu and city (洞府)**: `audio/music/ukraine-the-hole.mp3`, looped.
+- **Training dungeon**: `audio/music/chaos-onset.mp3` and `audio/music/charge-split.mp3`, looped and alternating by dungeon level (odd levels / even levels).
+- Music keeps playing while the game is paused (talent cards, death panel) and stops when the node that owns it leaves the scene tree.
 
 ## Main city
 
@@ -44,21 +51,24 @@ Starting the game now enters the **修炼洞府** city hub, using the painted un
 
 ## Training dungeon
 
-- A compact **250 m (left-right) × 25 m (up-down)** route. Each run is generated as an **L-shaped or Z-shaped** rightward passage.
-- Outside the route is pure black, built from large **100 px stepped blocks**. Only black space blocks movement; every walkable area is traversable.
+- A run is a chain of levels: **5 small levels, then 1 big level**, repeating. Every clear carries the run's talents, loot and current HP into the next level.
+- **Small level**: a **50 m × 50 m square**, a randomly generated serpentine corridor, **1 mini-BOSS + a large crowd of mobs**, roughly **160 m** of walking route (about two-thirds of the old layout).
+- **Big level**: a **60 m × 60 m square** (about 1.44× the area of a small level), with **2 mini-BOSSes** along the route and **1 big BOSS** at the end.
+- Every level is generated fresh: random entry side, random turns, jittered row heights and a fresh black-edge noise seed, so the shape differs each run.
+- Outside the corridor is pure black, built from large **100 px stepped blocks**. Only black space blocks movement; every walkable area is traversable.
 - Enemies and chests spawn only on walkable ground, never outside the black boundary.
-- Stage layouts differ: stage 1 L/Z, stage 2 a wider three-turn staircase, stage 3+ wider four-turn routes with different terrain tint and edge noise.
+- Enemies, pickups, loot and chests are confined by the same black boundary as the player: enemies slide along it instead of walking through, and items are pushed fully inside (no half-clipped sprites).
 - BOSS dash hits also deal extra damage to the player's orbit blades.
-- Stage 1 uses **3 mini-BOSSes + the final BOSS**, placed at roughly 28%, 55% and 82% of the route.
-- Later stages keep 5 mini-BOSSes.
-- Normal enemies are fixed per run: **80 at stage 1, +20 per later stage**. They cover the whole route with increasing density toward the end, plus 3 swordmasters. Killed enemies never respawn.
-- Chests are placed at fixed positions when the run starts (8 per run); once opened they never respawn.
+- Small levels place **4 chests**; big levels place **9**. Killed enemies never respawn; chests never respawn once opened.
 - Every 5 seconds the player automatically gains one orbit blade.
-- Killing a swordmaster grants a random in-run talent; killing a mini-BOSS also grants a random in-run talent **and forces one level-up choice**.
-- Stage 1 swordmasters and BOSSes have **half their normal orbit-blade count**, **two-thirds orbit-blade strength**, and BOSS projectile volleys use a **60% longer cooldown**.
-- Every minute enemy stats increase; no new enemies are added.
-- Defeating the final BOSS grants the full run reward and advances the stage by 1, then opens a **历练成功** panel with **返回洞府 / 继续下一关**.
-- Dying returns to the city with only half the carried loot; the stage stays the same.
+- Exactly **1 talent is granted at the start of a run**, and **1 more each time a level is cleared**; the talent screen dims (not blacks out) the battlefield so the player and level stay visible, and shows three glowing orb icons with the talent name and description underneath.
+- When a level's final BOSS dies, a portal opens after 3 seconds at its body; pressing **E** there shows the clear talent card, and picking it starts the next level with the same talents, **orbit blade count** (up to the current cap), run gold/materials and HP.
+- Corridors are **10 m** wide (12 m in big levels); every BOSS location flares out into a wider round arena (**19 m** in small levels, **23 m** in big ones) so the fight has room.
+- A fallen BOSS bursts into a big scattered pile: gold, materials, loose blades and chests fly out around the corpse.
+- **3 seconds after the final BOSS dies** a portal opens at its body; walk close, press **E**, pick the clear talent, and the next level starts.
+- After each big level the next cycle starts at a higher monster tier (the whole 5-small/1-big cycle repeats with stronger enemies).
+- Dying ends the run: **restart from level 1** or **return to the city**. Dying banks 50% of the carried loot; returning to the city banks 100%.
+- Level 1 BOSSes keep a lighter orbit-blade setup (half the normal blade count, two-thirds strength, 60% longer projectile volleys) so a fresh run is approachable.
 
 ## Infinite world
 
@@ -71,7 +81,7 @@ The red forge biome has been removed from generation.
 
 The player uses `assets/player/hero.png` at roughly the same 46 px on-screen height as the previous sprite, about 1 m wide (48 px per metre). The run starts at the **centre of a random cell** within the 21 × 21 world map, never on a boundary. The starting 3 × 3 region block is dungeon terrain; other biomes begin farther out.
 Orbit-blade collisions push the target away from the orbit owner, and give the player/rival a slight **recoil** in the opposite direction (about half a small-monster body per burst, with a short cooldown so it does not stack into a launch).
-Enemies have a leash: normal enemies chase only within about **520 px**; if they get **750 px** from their spawn they return home instead of chasing forever. Rivals use 700/1000 px and bosses 900/1250 px.
+Enemies have a leash: normal enemies aggro within about **520 px** and can chase up to **1600 px** from their spawn; if **15 s** pass without hitting the player or being hit, they give up and walk home, then can re-aggro after a **6 s** cooldown. Rivals use 700/1000 px and bosses 900/1250 px with no give-up timer.
 
 The world is procedurally infinite. Tested at **1,000,000 m (1,000 km)** from origin without errors. Godot uses 32-bit floats, so positional precision starts to degrade around that distance (about 5-6 px of precision at 1,000 km); practical continuous play is safe to roughly 1,000 km, and origin rebasing would push it further.
 
@@ -219,7 +229,7 @@ Tuning parameters at the top of `scripts/game.gd`:
 
 ## Prototype loop
 
-Explore endlessly, collect orbiting blades, survive escalating enemy waves, choose one of three upgrades on level-up. There is no victory screen: lords guard the map every 50 m, and every lord you defeat raises the global enemy multiplier by ×1.4. Enemies get denser and stronger the farther you wander, so the run ends when the player falls.
+Explore endlessly, collect orbiting blades and survive escalating enemy waves in the free-roam sandbox. In-run progression now lives in the training dungeon (one starting talent, one more per cleared level); the free-roam sandbox no longer has XP or level-ups. Lords still guard the map every 50 m, and every lord you defeat raises the global enemy multiplier by ×1.4. Enemies get denser and stronger the farther you wander, so the sandbox run ends when the player falls.
 
 ## Talents
 
@@ -233,7 +243,8 @@ Explore endlessly, collect orbiting blades, survive escalating enemy waves, choo
 - **裂隙针** — projectile pierce +1
 - **灼烧契约** — hits apply burn
 - **心炉外壳** — max HP +25
-- **闪避之心** — dash cooldown -12%
+- **闪避之心** — dash cooldown -20% per pick, stacking up to -80%
+- **猎人** — spirit-sword hits mark the target for 6 s; orbiting blades hitting a marked target gain +10% crit chance (white 10%, gold 40%)
 - **千里锋芒** — normal-attack range and melee reach +20%
 - **巨剑术** — orbiting blade size and hit range +25%, spirit sword size +5%; max 5 stacks, up to 3.05× visual
 - **环域扩张** — orbit radius +5% and per-ring capacity +5%; max 5 stacks
@@ -248,7 +259,6 @@ Explore endlessly, collect orbiting blades, survive escalating enemy waves, choo
 - **追击引雷** — spirit-sword hits call lightning
 - **闪避引雷** — dashing calls lightning on the nearest enemy within 300 px
 - **连续闪避** — +1 no-cooldown chained dash per stack (max 5)
-- **轻盈步伐** — dash cooldown halved per stack (down to 25%)
 - **疾影距离** — +10% dash distance per stack (max 5)
 - **剑轮翻倍** — doubles the current orbiting blade count, up to the current ring capacity
 - **外环共鸣** — unlock the second orbit ring (max 2 rings)
@@ -262,16 +272,18 @@ Explore endlessly, collect orbiting blades, survive escalating enemy waves, choo
 - **刃锋淬火** — orbiting blade damage +25%
 - **致命锋刃** — orbiting blade crit chance +10% (crit deals 1.8× damage)
 
-## Leveling
+## In-run talents (no more leveling)
 
-- Killing enemies grants experience; the XP bar and `Lv.N` are shown at the top-left.
-- Every level-up opens the three-choice talent screen, so leveling always grants a talent.
-- Every level-up also permanently raises flying-sword and normal-attack damage by **5%** and max HP by **6** (healing 6).
-- The talent screen **pauses the game** while cards are shown. Click a card to take it; extra level-ups queue up and appear after the current choice, and the game resumes only after the last queued choice is made.
-- Talent cards are plain black rectangles with a gold 30 px name and white 18 px description, keeping the screen readable while combat continues.
-- Enemies have their own hidden level based on spawn distance and global scaling, displayed as `Lv.N` above them.
-- Monster level slightly increases the XP they grant (+8% per level), so deeper areas level the player faster.
-- Damage talents are weighted more heavily in the level-up pool: blade damage (2.8×), generic damage (2.2×), blade crit (2.0×), spirit sword damage (1.8×).
+- In-run XP and the player level were **removed**; the old XP bar/Lv. HUD is replaced by the current level and talent count.
+- The only in-run growth is **talents**: **1 choice at run start** and **1 more after every cleared level**; choices carry into all later levels of the run.
+- The talent screen pauses the game; queued choices appear one after another and the game resumes after the last pick.
+- A run always starts at **level 1** of the 5-small/1-big cycle. Death or returning to the city ends the run, so the next entry is a fresh level-1 run.
+- Every talent card has a random **quality**: **白 / 蓝 / 紫 / 金** (white 50%, blue 30%, purple 15%, gold 5%); gold is the highest tier. Quality is shown by the card border, orb ring and name color.
+- Quality scales the talent's numbers: e.g. 猎人 gives +10% / +20% / +30% / +40% crit; numeric talents show a "数值 ×N" note.
+- One draw never contains the same talent twice; different draws can offer it again, with a fresh random quality.
+- Talent cards are glowing orbs over a dimmed battlefield, with a quality-colored name and light description under each orb.
+- Enemies still show a hidden `Lv.N` based on spawn scaling; there is no XP reward tied to it any more.
+- Damage talents are weighted more heavily in the pool: blade damage (2.8×), generic damage (2.2×), blade crit (2.0×), spirit sword damage (1.8×).
 
 ## Hit feedback
 

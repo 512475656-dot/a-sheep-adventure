@@ -7,11 +7,14 @@ const FOREST_PREVIEW = preload("res://assets/ui/forest_preview.png")
 const DUNGEON_PREVIEW = preload("res://assets/ui/dungeon_preview.png")
 const FORGE_PREVIEW = preload("res://assets/ui/forge_preview.png")
 const MAIN_COVER = preload("res://assets/ui/main_cover.png")
+const HUB_MUSIC = preload("res://audio/music/ukraine-the-hole.mp3")
+const MUSIC_DB := -12.0
 
 var current_game: Node
 var current_city: Node
 var menu_layer: CanvasLayer
 var ui_font: SystemFont
+var hub_music: AudioStreamPlayer
 var start_blades := -1
 
 func _ready() -> void:
@@ -23,6 +26,10 @@ func _ready() -> void:
 			selected_level = int(argument.trim_prefix("level="))
 		elif argument.begins_with("orbit="):
 			start_blades = int(argument.trim_prefix("orbit="))
+	if OS.get_cmdline_user_args().has("test_music_switch"):
+		show_main_menu()
+		_test_music_switch()
+		return
 	if OS.get_cmdline_user_args().has("city_demo"):
 		start_city()
 		return
@@ -35,6 +42,7 @@ func _ready() -> void:
 		show_main_menu()
 
 func show_main_menu() -> void:
+	_play_hub_music()
 	if is_instance_valid(current_game):
 		current_game.queue_free()
 	menu_layer = CanvasLayer.new()
@@ -129,6 +137,7 @@ func create_level_card(index: int, data: Dictionary) -> void:
 	panel.add_child(button)
 
 func start_city() -> void:
+	_play_hub_music()
 	if is_instance_valid(menu_layer):
 		menu_layer.queue_free()
 	if is_instance_valid(current_game):
@@ -141,18 +150,29 @@ func start_city() -> void:
 	current_city.return_to_menu.connect(show_main_menu)
 	add_child(current_city)
 
-func start_dungeon() -> void:
+func start_dungeon(run_state: Dictionary = {}) -> void:
 	if is_instance_valid(current_city):
 		current_city.queue_free()
 		current_city = null
 	if is_instance_valid(current_game):
 		current_game.queue_free()
+		current_game = null
 	current_game = GAME_SCRIPT.new()
 	current_game.dungeon_mode = true
+	current_game.run_state = run_state.duplicate(true)
 	current_game.return_to_city.connect(start_city)
 	current_game.return_to_menu.connect(start_city)
 	current_game.restart_dungeon_requested.connect(start_dungeon)
+	current_game.dungeon_level_cleared.connect(_on_dungeon_level_cleared)
 	add_child(current_game)
+
+func _on_dungeon_level_cleared(run_state: Dictionary) -> void:
+	get_tree().paused = false
+	if is_instance_valid(current_game):
+		current_game.queue_free()
+		current_game = null
+	await get_tree().process_frame
+	start_dungeon(run_state)
 
 func start_level(level_id: int) -> void:
 	if is_instance_valid(menu_layer):
@@ -171,3 +191,36 @@ func _on_next_level(level_id: int) -> void:
 		current_game.queue_free()
 	await get_tree().process_frame
 	start_level(level_id % 3)
+
+func _play_hub_music() -> void:
+	if not is_instance_valid(hub_music):
+		hub_music = AudioStreamPlayer.new()
+		var stream: AudioStream = HUB_MUSIC
+		if stream is AudioStreamMP3:
+			stream.loop = true
+		hub_music.stream = stream
+		hub_music.volume_db = MUSIC_DB
+		hub_music.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(hub_music)
+	if not hub_music.playing:
+		hub_music.play()
+	if OS.get_cmdline_user_args().has("test_hub_music"):
+		var music_stream: AudioStream = hub_music.stream
+		print("HUB_MUSIC playing=%s loop=%s len=%.1fs" % [str(hub_music.playing), str(music_stream is AudioStreamMP3 and music_stream.loop), music_stream.get_length()])
+
+func stop_hub_music() -> void:
+	if is_instance_valid(hub_music) and hub_music.playing:
+		hub_music.stop()
+
+func _test_music_switch() -> void:
+	await get_tree().create_timer(0.5).timeout
+	var hub_before: bool = is_instance_valid(hub_music) and hub_music.playing
+	start_dungeon()
+	await get_tree().create_timer(0.9).timeout
+	var hub_after: bool = is_instance_valid(hub_music) and hub_music.playing
+	var game_playing := false
+	if is_instance_valid(current_game):
+		var player_node = current_game.get("dungeon_music")
+		game_playing = is_instance_valid(player_node) and player_node.playing
+	print("MUSIC_SWITCH hub_before=%s hub_after=%s game_music=%s" % [str(hub_before), str(hub_after), str(game_playing)])
+	get_tree().quit()

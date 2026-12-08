@@ -193,7 +193,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _update_portal() -> void:
 	if is_instance_valid(portal_button):
-		portal_button.text = "历练之门 · 第 %d 关" % state.dungeon_stage
+		portal_button.text = "历练之门 · 五小关一大关"
 
 func _update_resources() -> void:
 	_update_portal()
@@ -330,7 +330,7 @@ func _open_shop(id: String) -> void:
 		dialog.add_child(use)
 	else:
 		title.text = "历练之门"
-		content.text = "进入 500 × 500 的历练副本。\n\n• 每分钟敌人属性与数量提升\n• 第 10 分钟出现最终 BOSS\n• 击败最终 BOSS 后返回主城\n• 小怪掉落金币，副本结算获得材料\n\n当前武器：%s Lv.%d" % [state.weapon_name(), state.weapon_level]
+		content.text = "进入历练：每轮 5 个小关 + 1 个大关。\n\n• 小关：1 个小 BOSS + 大量小怪\n• 大关：2 个小 BOSS + 1 个大 BOSS\n• 开局获得 1 个天赋，每通过一关再获 1 个\n• 通关后继承天赋与战利品进入下一关\n• 每通过一个大关，敌人强度提升一档\n• 死亡后只能从第一关重来，或返回洞府\n\n当前武器：%s Lv.%d" % [state.weapon_name(), state.weapon_level]
 		var b := _button("进入历练", Vector2(40, 370), Vector2(240, 50))
 		b.pressed.connect(_enter_dungeon)
 		dialog.add_child(b)

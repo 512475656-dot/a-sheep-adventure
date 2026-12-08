@@ -98,6 +98,9 @@ var orbit_angle := 0.0
 var orbit_radius := 86.0
 var orbit_speed := 3.3
 var dash_cd_mult := 1.0
+var dash_cd_reduction := 0.0
+var hunter_mark_enabled := false
+var hunter_crit_bonus := 0.0
 const DASH_BASE_CD := 1.0
 const ABILITY_BASE_CD := 6.0
 
@@ -509,54 +512,62 @@ func apply_level_bonus() -> void:
 	hp = minf(max_hp, hp + 6.0)
 	hp_changed.emit(hp, max_hp)
 
-func apply_upgrade(id: String) -> void:
+func apply_upgrade(id: String, power := 1) -> void:
+	var q := float(maxi(1, power))
 	match id:
 		"rapid":
-			attack_speed_multiplier *= 1.24
-			orbit_speed *= 1.08
+			attack_speed_multiplier *= 1.0 + 0.24 * q
+			orbit_speed *= 1.0 + 0.08 * q
 		"power":
-			damage_multiplier *= 1.28
+			damage_multiplier *= 1.0 + 0.28 * q
 		"blade_power":
-			orbit_damage_mult *= 1.25
+			orbit_damage_mult *= 1.0 + 0.25 * q
 		"blade_crit":
-			crit_chance = minf(0.6, crit_chance + 0.10)
+			crit_chance = minf(0.6, crit_chance + 0.10 * q)
 		"blade_strength":
-			blade_strength_max *= 1.35
+			blade_strength_max *= 1.0 + 0.35 * q
 			for i in blade_strengths.size():
 				blade_strengths[i] = blade_strength_max
 		"multishot":
-			multishot = mini(8, multishot + 1)
-			damage_multiplier *= 0.94
+			multishot = mini(8, multishot + maxi(1, power))
+			damage_multiplier *= pow(0.94, q)
 		"multi_fan":
-			multishot = mini(8, multishot + 2)
-			projectile_damage_mult *= 0.90
+			multishot = mini(8, multishot + 2 * maxi(1, power))
+			projectile_damage_mult *= pow(0.90, q)
 		"multi_storm":
-			multishot = mini(8, multishot + 3)
-			projectile_damage_mult *= 0.82
+			multishot = mini(8, multishot + 3 * maxi(1, power))
+			projectile_damage_mult *= pow(0.82, q)
 		"multi_precise":
-			multishot = mini(8, multishot + 1)
-			projectile_damage_mult *= 1.10
+			multishot = mini(8, multishot + maxi(1, power))
+			projectile_damage_mult *= pow(1.10, q)
 		"pierce":
-			pierce += 1
+			pierce += maxi(1, power)
 		"burn":
 			burn = true
 		"vitality":
-			max_hp += 25
-			hp += 25
+			max_hp += 25.0 * q
+			hp = minf(max_hp, hp + 25.0 * q)
 			hp_changed.emit(hp, max_hp)
+		"dash_heart":
+			var old_mult := dash_cd_mult
+			dash_cd_reduction = minf(0.8, dash_cd_reduction + 0.2 * q)
+			dash_cd_mult = 1.0 - dash_cd_reduction
+			if old_mult > 0.0:
+				dash_cd *= dash_cd_mult / old_mult
 		"agility":
-			dash_cd_mult = maxf(0.55, dash_cd_mult * 0.88)
+			dash_cd_mult = maxf(0.55, dash_cd_mult * pow(0.88, q))
 		"range_up":
-			attack_range_mult *= 1.2
+			attack_range_mult *= 1.0 + 0.2 * q
 		"blade_size":
-			if blade_size_stacks < 5:
-				blade_size_stacks += 1
-				blade_size_mult *= 1.25
-				spirit_size_mult *= 1.05
-				for blade in blade_sprites:
-					blade.scale = Vector2(BLADE_BASE_SCALE, BLADE_BASE_SCALE) * blade_visual_scale()
+			for i in maxi(1, power):
+				if blade_size_stacks < 5:
+					blade_size_stacks += 1
+					blade_size_mult *= 1.25
+					spirit_size_mult *= 1.05
+			for blade in blade_sprites:
+				blade.scale = Vector2(BLADE_BASE_SCALE, BLADE_BASE_SCALE) * blade_visual_scale()
 		"magnet_range":
-			magnet_bonus_m += 1.0
+			magnet_bonus_m += 1.0 * q
 		"kill_damage":
 			kill_damage_enabled = true
 		"kill_spin":
@@ -576,49 +587,53 @@ func apply_upgrade(id: String) -> void:
 		"dash_thunder":
 			dash_thunder_talent = true
 		"dash_charge":
-			dash_extra_max = mini(5, dash_extra_max + 1)
+			dash_extra_max = mini(5, dash_extra_max + maxi(1, power))
 			dash_extra_charges = dash_extra_max
 		"dash_light":
 			if dash_cd_mult > 0.25:
-				dash_cd_mult *= 0.5
-				dash_cd *= 0.5
+				dash_cd_mult *= pow(0.5, q)
+				dash_cd *= pow(0.5, q)
 		"swift":
 			dash_trail_enabled = true
 		"dash_distance":
-			if dash_distance_stacks < 5:
-				dash_distance_stacks += 1
-				dash_speed_mult = 1.0 + dash_distance_stacks * 0.10
+			dash_distance_stacks = mini(5, dash_distance_stacks + maxi(1, power))
+			dash_speed_mult = 1.0 + dash_distance_stacks * 0.10
 		"spin":
-			orbit_speed *= 1.25
+			orbit_speed *= 1.0 + 0.25 * q
 		"leech":
-			lifesteal += 0.025
+			lifesteal += 0.025 * q
 		"orbit":
-			add_blade()
-		"orbit_double":
-			var orbit_target: int = mini(max_blades(), orbit_count * 2)
-			while orbit_count < orbit_target:
+			for i in maxi(1, power):
 				add_blade()
+		"orbit_double":
+			for i in maxi(1, power):
+				var orbit_target: int = mini(max_blades(), orbit_count * 2)
+				while orbit_count < orbit_target:
+					add_blade()
 		"spirit_double":
-			if spirit_double_stacks < 5:
-				spirit_double_stacks += 1
-				spirit_count *= 2
-				spirit_changed.emit(spirit_count, spirit_interval)
+			for i in maxi(1, power):
+				if spirit_double_stacks < 5:
+					spirit_double_stacks += 1
+					spirit_count *= 2
+			spirit_changed.emit(spirit_count, spirit_interval)
 		"outer_ring":
 			orbit_rings = mini(2, orbit_rings + 1)
 			blades_changed.emit(orbit_count, orbit_rings)
 		"orbit_range":
-			if orbit_range_stacks < 5:
-				orbit_range_stacks += 1
-				orbit_range_mult = 1.0 + orbit_range_stacks * 0.05
-				blades_changed.emit(orbit_count, orbit_rings)
-				queue_redraw()
+			orbit_range_stacks = mini(5, orbit_range_stacks + maxi(1, power))
+			orbit_range_mult = 1.0 + orbit_range_stacks * 0.05
+			blades_changed.emit(orbit_count, orbit_rings)
+			queue_redraw()
 		"spirit_rate":
-			spirit_interval = maxf(0.55, spirit_interval / 1.25)
+			spirit_interval = maxf(0.55, spirit_interval / pow(1.25, q))
 			spirit_changed.emit(spirit_count, spirit_interval)
 		"spirit_power":
-			spirit_damage_mult *= 1.3
+			spirit_damage_mult *= 1.0 + 0.3 * q
 		"impact":
-			blade_knockback = 26.0
+			blade_knockback = 26.0 + 6.0 * (q - 1.0)
+		"hunter":
+			hunter_mark_enabled = true
+			hunter_crit_bonus = maxf(hunter_crit_bonus, 0.10 * q)
 
 func _draw() -> void:
 	var c := Color("#57d6be") if invulnerable <= 0 else Color("#e7fff9")

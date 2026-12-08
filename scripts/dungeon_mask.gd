@@ -6,14 +6,27 @@ var path: PackedVector2Array = PackedVector2Array()
 var half_width := 1200.0
 var seed := 1337
 var active := false
+var arenas: Array = []
 
-func setup(corridor_path: PackedVector2Array, width: float, edge_seed := 1337) -> void:
+func setup(corridor_path: PackedVector2Array, width: float, edge_seed := 1337, arena_spots: Array = []) -> void:
 	path = corridor_path
 	half_width = width
 	seed = edge_seed
+	arenas = arena_spots
 	active = path.size() >= 2
 	z_index = 100
 	queue_redraw()
+
+func half_width_at(pos: Vector2) -> float:
+	var extra := 0.0
+	for arena in arenas:
+		var center: Vector2 = arena["pos"]
+		var reach: float = arena["radius"]
+		var d := pos.distance_to(center)
+		if d < reach:
+			var t := 1.0 - d / reach
+			extra = maxf(extra, float(arena["bonus"]) * sin(t * PI * 0.5))
+	return half_width + extra
 
 func _process(_delta: float) -> void:
 	if active:
@@ -45,11 +58,31 @@ func clamp_position(pos: Vector2) -> Vector2:
 		return pos
 	var p := nearest_point(pos)
 	var delta := pos - p
-	var limit := half_width - 34.0
+	var limit := half_width_at(pos) - 34.0
 	if delta.length() > limit:
 		delta = delta.normalized() * limit
 	var out := p + delta
-	out.x = clampf(out.x, path[0].x + 30.0, path[path.size() - 1].x - 30.0)
+	var min_x := INF
+	var max_x := -INF
+	for point in path:
+		min_x = minf(min_x, point.x)
+		max_x = maxf(max_x, point.x)
+	out.x = clampf(out.x, min_x + 30.0, max_x - 30.0)
+	return out
+
+func constrain_position(pos: Vector2, radius: float) -> Vector2:
+	if not active:
+		return pos
+	var p := nearest_point(pos)
+	var delta := pos - p
+	var limit := maxf(8.0, half_width_at(pos) - radius - 4.0)
+	if delta.length() > limit:
+		delta = delta.normalized() * limit
+	var out := p + delta
+	var attempts := 0
+	while attempts < 6 and is_blocked_at(out, radius):
+		out = out.lerp(p, 0.30)
+		attempts += 1
 	return out
 
 func is_blocked_at(pos: Vector2, radius := 24.0) -> bool:
@@ -63,7 +96,7 @@ func is_blocked_at(pos: Vector2, radius := 24.0) -> bool:
 		var p := nearest_point(center)
 		var dist := center.distance_to(p)
 		var noise := float(int(_hash(tx, ty) % 3) - 1) * 38.0
-		if dist > half_width + noise:
+		if dist > half_width_at(sample) + noise:
 			return true
 	return false
 
@@ -83,6 +116,6 @@ func _draw() -> void:
 			var p := nearest_point(center_tile)
 			var dist := center_tile.distance_to(p)
 			var noise := float(int(_hash(tx, ty) % 3) - 1) * 38.0
-			var edge := half_width + noise
+			var edge := half_width_at(center_tile) + noise
 			if dist > edge:
 				draw_rect(Rect2(tx * TILE, ty * TILE, TILE + 1.0, TILE + 1.0), Color.BLACK)

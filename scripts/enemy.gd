@@ -19,6 +19,12 @@ var home_position := Vector2.ZERO
 var home_set := false
 var patrol_target := Vector2.ZERO
 var patrol_timer := 0.0
+var aggro_memory := 0.0
+var aggro_cooldown := 0.0
+var aggro_active := false
+var marked_time := 0.0
+const AGGRO_TIME := 15.0
+const AGGRO_COOLDOWN := 6.0
 var burn_time := 0.0
 var burn_tick := 0.0
 var poison_time := 0.0
@@ -230,9 +236,27 @@ func update_hit_feedback(delta: float) -> void:
 		if flash_sprite:
 			flash_sprite.visible = false
 
+func _refresh_aggro() -> void:
+	if boss or kind == "rival":
+		return
+	aggro_active = true
+	aggro_memory = AGGRO_TIME
+	aggro_cooldown = 0.0
+
+func _collision_radius() -> float:
+	if boss:
+		return 34.0 * boss_scale
+	return 16.0 if kind == "tank" else 12.0
+
+func _move_dungeon_safe() -> void:
+	move_and_slide()
+	if is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
+		global_position = game.dungeon_mask.constrain_position(global_position, _collision_radius())
+
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target) or not target.alive: return
 	update_hit_feedback(delta)
+	marked_time = maxf(0.0, marked_time - delta)
 	phase += delta; attack_cd=maxf(0,attack_cd-delta); ranged_cd=maxf(0,ranged_cd-delta); touch_cd=maxf(0,touch_cd-delta)
 	var far_limit := 1600.0
 	if kind == "rival":
@@ -260,7 +284,7 @@ func _physics_process(delta: float) -> void:
 	if stun_time > 0.0:
 		stun_time = maxf(0.0, stun_time - delta)
 		velocity = Vector2.ZERO
-		move_and_slide()
+		_move_dungeon_safe()
 		queue_redraw()
 		return
 	var to_target := target.global_position - global_position; var dist := to_target.length(); var dir := to_target.normalized()
@@ -270,7 +294,7 @@ func _physics_process(delta: float) -> void:
 		patrol_timer = randf_range(0.8, 2.0)
 		home_set = true
 	var aggro_range := 520.0
-	var leash_range := 750.0
+	var leash_range := 1600.0
 	if boss:
 		aggro_range = 900.0
 		leash_range = 1250.0
@@ -278,11 +302,29 @@ func _physics_process(delta: float) -> void:
 		aggro_range = 700.0
 		leash_range = 1000.0
 	var home_distance := global_position.distance_to(home_position)
-	if dist > aggro_range or home_distance > leash_range:
-		if home_distance > leash_range:
+	var persistent_aggro := boss or kind == "rival"
+	if not persistent_aggro:
+		aggro_cooldown = maxf(0.0, aggro_cooldown - delta)
+		if aggro_active:
+			aggro_memory -= delta
+			if aggro_memory <= 0.0:
+				aggro_active = false
+				aggro_cooldown = AGGRO_COOLDOWN
+		if not aggro_active and aggro_cooldown <= 0.0 and dist <= aggro_range and home_distance <= leash_range:
+			aggro_active = true
+			aggro_memory = AGGRO_TIME
+	var must_disengage := false
+	if persistent_aggro:
+		must_disengage = dist > aggro_range or home_distance > leash_range
+	else:
+		must_disengage = not aggro_active or home_distance > leash_range
+	if must_disengage:
+		if home_distance > leash_range or (not persistent_aggro and not aggro_active and home_distance > 70.0):
+			if not persistent_aggro:
+				aggro_active = false
 			var home_dir := (home_position - global_position).normalized()
 			velocity = home_dir * speed * 0.7
-			move_and_slide()
+			_move_dungeon_safe()
 			if sprite: sprite.flip_h = home_dir.x < 0
 			return
 		if kind != "rival" and not boss:
@@ -293,12 +335,12 @@ func _physics_process(delta: float) -> void:
 				patrol_target = home_position + Vector2.RIGHT.rotated(angle) * randf_range(45.0, 145.0)
 			var patrol_dir := (patrol_target - global_position).normalized()
 			velocity = patrol_dir * speed * 0.35
-			move_and_slide()
+			_move_dungeon_safe()
 			if sprite: sprite.flip_h = patrol_dir.x < 0
 			return
 		var home_dir := (home_position - global_position).normalized()
 		velocity = home_dir * speed * 0.7 if home_distance > 24.0 else Vector2.ZERO
-		move_and_slide()
+		_move_dungeon_safe()
 		if sprite: sprite.flip_h = home_dir.x < 0
 		return
 	match kind:
@@ -308,6 +350,7 @@ func _physics_process(delta: float) -> void:
 			velocity = (dir if dist > 330 else -dir if dist < 210 else dir.orthogonal() * sin(phase * 2.0)) * speed
 			if ranged_cd <= 0 and dist < 540:
 				ranged_cd = 1.65
+				_refresh_aggro()
 				game.spawn_enemy_projectile(global_position, dir, damage, 260.0, enemy_level)
 		"rival":
 			rival_retarget -= delta
@@ -485,13 +528,14 @@ func _physics_process(delta: float) -> void:
 						break
 	if kind != "rival" and not boss and dist < 30.0:
 		velocity = -dir * speed * 0.85
-	move_and_slide()
+	_move_dungeon_safe()
 	if dist < (38.0 * boss_scale if boss else 32) and touch_cd <= 0:
 		touch_cd = 1.6 if kind == "rival" else 0.75
 		var contact_damage := damage * (rival_damage_mult * 0.65 if kind == "rival" else 1.0)
 		if boss and boss_dash_time > 0.0:
 			contact_damage *= 0.5
 		target.take_damage(contact_damage, Vector2.INF)
+		_refresh_aggro()
 		if kind == "rival":
 			game.on_rival_contact()
 	if sprite: sprite.flip_h = dir.x < 0
@@ -607,6 +651,7 @@ func take_damage(amount: float, ignite := false, crit := false, hit_sound := tru
 		stun_time = maxf(stun_time, 0.4)
 	hp -= amount
 	hit_flash = 0.16
+	_refresh_aggro()
 	if ignite: burn_time = maxf(burn_time, 3.0)
 	game.spawn_damage_number(global_position, amount, elite or boss or crit)
 	if hp <= 0:
@@ -619,6 +664,10 @@ func _draw() -> void:
 	var rad := 34.0 if boss else 20.0 if elite else 15.0
 	draw_circle(Vector2.ZERO, rad + sin(phase*4)*1.5, Color(c,0.12))
 	draw_arc(Vector2.ZERO, rad, 0, TAU, 24, Color(c,0.55), 2)
+	if marked_time > 0.0:
+		var mark_alpha := clampf(marked_time / 1.5, 0.0, 1.0)
+		draw_circle(Vector2(0, -rad - 18), 4.0, Color(1.0, 0.45, 0.25, 0.9 * mark_alpha))
+		draw_arc(Vector2.ZERO, rad + 7.0, 0.0, TAU, 28, Color(1.0, 0.45, 0.25, 0.55 * mark_alpha), 2.0)
 	if kind == "rival" or boss:
 		for r in rival_rings:
 			var ring_radius := (48.0 + r * 28.0) * rival_range_mult + rival_orbit_bonus
