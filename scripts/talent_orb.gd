@@ -6,6 +6,7 @@ var target: EmberPlayer
 var sprite: Sprite2D
 var phase := 0.0
 var collected := false
+var life := 45.0
 
 func setup(owner_game: Node, player: EmberPlayer) -> void:
 	game = owner_game
@@ -13,7 +14,7 @@ func setup(owner_game: Node, player: EmberPlayer) -> void:
 
 func _ready() -> void:
 	collision_layer = 0
-	collision_mask = 1
+	collision_mask = 5
 	monitoring = true
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
@@ -35,6 +36,12 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if collected:
 		return
+	life -= delta
+	if life <= 0.0:
+		queue_free()
+		return
+	if not visible:
+		return
 	phase += delta
 	if is_instance_valid(sprite):
 		sprite.rotation += delta * 1.2
@@ -48,8 +55,16 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func _on_body_entered(body: Node) -> void:
+	if collected:
+		return
 	if body is EmberPlayer:
 		_collect()
+	elif body is EmberEnemy and body.kind == "rival":
+		collected = true
+		body.grant_rival_talent()
+		if is_instance_valid(game):
+			game.spawn_burst(global_position, Color("#ffd478"), 22)
+		queue_free()
 
 func _collect() -> void:
 	if collected:

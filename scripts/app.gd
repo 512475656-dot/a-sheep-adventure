@@ -36,6 +36,12 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("dungeon_demo"):
 		start_dungeon()
 		return
+	if OS.get_cmdline_user_args().has("big_level_demo"):
+		start_dungeon({"level": 6})
+		return
+	if OS.get_cmdline_user_args().has("competitive_demo"):
+		start_competitive()
+		return
 	if selected_level >= 0:
 		start_level(clampi(selected_level, 0, 2))
 	else:
@@ -80,7 +86,7 @@ func show_main_menu() -> void:
 	start_button.pressed.connect(start_city)
 	menu_layer.add_child(start_button)
 	var controls := Label.new()
-	controls.text = "WASD 移动   鼠标瞄准   SPACE 闪避   拾取武器增强环绕剑   M 世界地图"
+	controls.text = "WASD 移动   鼠标瞄准   SPACE 冲刺   按住左键蓄力   拾取武器增强环绕剑   M 世界地图"
 	controls.position = Vector2(110, 820)
 	controls.add_theme_font_size_override("font_size", 15)
 	controls.add_theme_color_override("font_color", Color("#d6e5d5"))
@@ -147,6 +153,7 @@ func start_city() -> void:
 		current_city.queue_free()
 	current_city = CITY_SCRIPT.new()
 	current_city.enter_dungeon.connect(start_dungeon)
+	current_city.enter_competitive.connect(start_competitive)
 	current_city.return_to_menu.connect(show_main_menu)
 	add_child(current_city)
 
@@ -164,6 +171,22 @@ func start_dungeon(run_state: Dictionary = {}) -> void:
 	current_game.return_to_menu.connect(start_city)
 	current_game.restart_dungeon_requested.connect(start_dungeon)
 	current_game.dungeon_level_cleared.connect(_on_dungeon_level_cleared)
+	add_child(current_game)
+
+func start_competitive() -> void:
+	if is_instance_valid(current_city):
+		current_city.queue_free()
+		current_city = null
+	if is_instance_valid(current_game):
+		current_game.queue_free()
+		current_game = null
+	current_game = GAME_SCRIPT.new()
+	current_game.competitive_mode = true
+	current_game.dungeon_mode = true
+	current_game.run_state = {}
+	current_game.return_to_city.connect(start_city)
+	current_game.return_to_menu.connect(start_city)
+	current_game.restart_dungeon_requested.connect(start_competitive)
 	add_child(current_game)
 
 func _on_dungeon_level_cleared(run_state: Dictionary) -> void:

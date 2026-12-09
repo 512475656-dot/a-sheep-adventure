@@ -6,8 +6,10 @@ signal restart_requested
 signal menu_requested
 signal next_requested
 signal city_requested
+signal vfx_test_requested
 
 const WOOD_THEME = preload("res://addons/pixel_ui/themes/wood.tres")
+const FogOfWarScript = preload("res://scripts/fog_of_war.gd")
 const BAR_RED = preload("res://addons/pixel_ui/bars/bar_red.png")
 const BAR_GREEN = preload("res://addons/pixel_ui/bars/bar_green.png")
 const BAR_BLUE = preload("res://addons/pixel_ui/bars/bar_blue.png")
@@ -48,6 +50,17 @@ var boss_bar: ProgressBar
 var boss_name_label: Label
 var dungeon_label: Label
 var interact_label: Label
+var interact_panel: Panel
+var controls_panel: Panel
+var rune_skill_panel: Panel
+var rune_charge_label: Label
+var rune_cd_label: Label
+var vfx_test_button: Button
+var settings_panel: Control
+var vfx_preview_toggle: CheckButton
+var vfx_preview_enabled := false
+var fog_of_war: ColorRect
+var competitive_mode := false
 var dungeon_map: Control
 var dungeon_mode := false
 var map_frame: Panel
@@ -74,7 +87,7 @@ var upgrade_data := {
 	"pierce":{"name":"裂隙针","desc":"投射物穿透 +1","icon":"→"},
 	"burn":{"name":"灼烧契约","desc":"命中附加 3 秒灼烧","icon":"▲"},
 	"vitality":{"name":"心炉外壳","desc":"最大生命 +25，并恢复 25","icon":"+"},
-	"agility":{"name":"闪避之心","desc":"闪避冷却 -12%","icon":"◇"},
+	"agility":{"name":"冲刺之心","desc":"冲刺冷却 -12%","icon":"◇"},
 	"range_up":{"name":"千里锋芒","desc":"普攻射程与近战范围 +20%","icon":"↗"},
 	"blade_size":{"name":"巨剑术","desc":"环绕剑体积与判定 +25%，飞剑 +5%；最多 5 层，最高 3.05 倍","icon":"↑"},
 	"magnet_range":{"name":"引力扩容","desc":"飞剑自动吸附范围 +1 米","icon":"◎"},
@@ -85,27 +98,35 @@ var upgrade_data := {
 	"wind_talent":{"name":"风压剑","desc":"环绕剑命中击退怪物；内圈显示旋风","icon":"↻"},
 	"thunder_talent":{"name":"雷电附魔","desc":"环绕剑命中 22% 概率落雷；内圈显示闪电","icon":"ϟ"},
 	"crit_thunder":{"name":"暴击引雷","desc":"环绕剑暴击时必定触发一次落雷","icon":"ϟ"},
-	"spirit_thunder":{"name":"追击引雷","desc":"剑灵飞剑命中时触发落雷","icon":"ϟ"},
-	"dash_thunder":{"name":"闪避引雷","desc":"闪避时对最近的一个敌人落雷","icon":"ϟ"},
-	"dash_charge":{"name":"连续闪避","desc":"每层 +1 次无 CD 连续闪避；最多 5 层","icon":"»"},
-	"dash_light":{"name":"轻盈步伐","desc":"闪避冷却减半，可叠加，最低 25%","icon":"➤"},
-	"dash_distance":{"name":"疾影距离","desc":"闪避距离每层 +10%，最多 5 层","icon":"→"},
-	"swift":{"name":"闪避之靴","desc":"闪避期间无敌，并留下残影","icon":"»"},
+	"spirit_thunder":{"name":"追击引雷","desc":"雷剑专属：追踪飞剑命中时触发落雷","icon":"ϟ"},
+	"thunder_bounce":{"name":"雷剑·连环","desc":"追踪飞剑弹射次数 +1","icon":"↻"},
+	"thunder_power":{"name":"引雷强化","desc":"雷电伤害 +25%","icon":"ϟ"},
+	"poison_thunder":{"name":"阴雷","desc":"中毒目标每次毒伤引发一次落雷","icon":"☇"},
+	"poison_gas":{"name":"蚀骨毒瘴","desc":"蓄力技能改为鼠标位置释放 5 秒毒气","icon":"☠"},
+	"dash_thunder":{"name":"冲刺引雷","desc":"冲刺时对最近的一个敌人落雷","icon":"ϟ"},
+	"dash_charge":{"name":"连续冲刺","desc":"每层 +1 次无 CD 连续冲刺；最多 5 层","icon":"»"},
+	"dash_light":{"name":"轻盈步伐","desc":"冲刺冷却减半，可叠加，最低 25%","icon":"➤"},
+	"dash_distance":{"name":"疾影距离","desc":"冲刺距离每层 +10%，最多 5 层","icon":"→"},
+	"dash_spin":{"name":"疾影剑轮","desc":"冲刺时绕剑速度提升 1 倍","icon":"↻"},
+	"swift":{"name":"冲刺之靴","desc":"冲刺期间无敌，并留下残影","icon":"»"},
 	"spin":{"name":"疾旋核心","desc":"环绕剑旋转速度 +25%","icon":"↻"},
 	"leech":{"name":"回声虹吸","desc":"获得 2.5% 生命汲取","icon":"◉"},
 	"orbit": {"name":"护体圆盘","desc":"增加一个环绕伤害圆盘","icon":"○"},
 	"orbit_double":{"name":"剑轮翻倍","desc":"环绕剑数量翻倍，受当前圈数容量限制","icon":"◎"},
 	"spirit_double":{"name":"剑灵倍增","desc":"自动飞剑数量翻倍；最多 5 层，最高 32 把","icon":"✦"},
 	"outer_ring":{"name":"外环共鸣","desc":"解锁第二圈飞剑；最多 2 圈","icon":"◎"},
-	"orbit_range":{"name":"环域扩张","desc":"轨道范围 +5%，同时每圈容量 +5%；最多 5 层","icon":"◌"},
+	"orbit_range":{"name":"轨道扩容","desc":"绕剑直径提升 20%/40%/60%/80%，每圈可容纳剑数同步增加","icon":"◌"},
+	"orbit_radius":{"name":"轨道扩容","desc":"绕剑直径提升 20%/40%/60%/80%，每圈可容纳剑数同步增加","icon":"◯"},
 	"spirit_rate":{"name":"剑灵疾风","desc":"飞剑频率 +25%","icon":"≫"},
 	"spirit_power":{"name":"剑灵锋锐","desc":"飞剑伤害 +30%","icon":"✧"},
+	"spirit_more":{"name":"剑灵分身","desc":"追踪飞剑数量 +2","icon":"✦"},
+	"spirit_bounce":{"name":"轮回剑意","desc":"追踪剑弹射次数 +1","icon":"↻"},
 	"impact":{"name":"震荡冲击","desc":"击退约一个小怪身位；BOSS 击退大幅减弱","icon":"➤"},
 	"blade_power":{"name":"刃锋淬火","desc":"环绕剑伤害 +25%","icon":"†"},
 	"blade_crit":{"name":"致命锋刃","desc":"环绕剑暴击率 +10%（暴击 1.8 倍）","icon":"✶"},
 	"blade_strength":{"name":"精钢剑胚","desc":"飞剑强度上限 +35%，并回满所有飞剑","icon":"◆"},
 	"hunter":{"name":"猎人","desc":"追踪飞剑命中标记目标；环绕剑命中标记目标暴击率 +10%","icon":"✶"},
-	"dash_heart":{"name":"闪避之心","desc":"闪避冷却 -20%，最多 -80%","icon":"◇"}
+	"dash_heart":{"name":"冲刺之心","desc":"冲刺冷却 -20%，最多 -80%","icon":"◇"}
 }
 
 func _ready() -> void:
@@ -183,12 +204,23 @@ func build_ui() -> void:
 	var panel := Panel.new()
 	panel.position = Vector2(560, 806)
 	panel.size = Vector2(480, 76)
-	panel.theme = WOOD_THEME
+	var hp_style := StyleBoxFlat.new()
+	hp_style.bg_color = Color(0.02, 0.05, 0.06, 0.82)
+	hp_style.border_width_left = 2
+	hp_style.border_width_top = 2
+	hp_style.border_width_right = 2
+	hp_style.border_width_bottom = 2
+	hp_style.border_color = Color(0.45, 0.85, 0.95, 0.65)
+	hp_style.corner_radius_top_left = 10
+	hp_style.corner_radius_top_right = 10
+	hp_style.corner_radius_bottom_left = 10
+	hp_style.corner_radius_bottom_right = 10
+	panel.add_theme_stylebox_override("panel", hp_style)
 	add_child(panel)
 	var inner := ColorRect.new()
 	inner.position = Vector2(8, 8)
 	inner.size = Vector2(464, 60)
-	inner.color = Color(0.03, 0.06, 0.07, 0.9)
+	inner.color = Color(0.03, 0.06, 0.07, 0.72)
 	panel.add_child(inner)
 	hp_bar = ProgressBar.new()
 	hp_bar.position = Vector2(16, 10)
@@ -196,7 +228,13 @@ func build_ui() -> void:
 	hp_bar.max_value = 100
 	hp_bar.value = 100
 	hp_bar.show_percentage = false
-	hp_bar.add_theme_stylebox_override("background", tex_bar(PROGRESS_BG))
+	var hp_bg := StyleBoxFlat.new()
+	hp_bg.bg_color = Color(0.07, 0.09, 0.10, 0.96)
+	hp_bg.corner_radius_top_left = 3
+	hp_bg.corner_radius_top_right = 3
+	hp_bg.corner_radius_bottom_left = 3
+	hp_bg.corner_radius_bottom_right = 3
+	hp_bar.add_theme_stylebox_override("background", hp_bg)
 	hp_bar.add_theme_stylebox_override("fill", tex_bar(BAR_RED))
 	panel.add_child(hp_bar)
 	hp_text_label = label("生命 100/100", 12, Color("#fff1e8"))
@@ -276,12 +314,145 @@ func build_ui() -> void:
 	dungeon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dungeon_label.visible = false
 	add_child(dungeon_label)
+	interact_panel = Panel.new()
+	interact_panel.position = Vector2(600, 730)
+	interact_panel.size = Vector2(280, 44)
+	interact_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	interact_panel.z_index = 60
+	interact_panel.visible = false
+	var interact_style := StyleBoxFlat.new()
+	interact_style.bg_color = Color(0.02, 0.05, 0.06, 0.72)
+	interact_style.border_width_left = 2
+	interact_style.border_width_top = 2
+	interact_style.border_width_right = 2
+	interact_style.border_width_bottom = 2
+	interact_style.border_color = Color(0.55, 0.88, 0.95, 0.55)
+	interact_style.corner_radius_top_left = 8
+	interact_style.corner_radius_top_right = 8
+	interact_style.corner_radius_bottom_left = 8
+	interact_style.corner_radius_bottom_right = 8
+	interact_panel.add_theme_stylebox_override("panel", interact_style)
+	add_child(interact_panel)
 	interact_label = label("", 18, Color("#ffe3a2"))
-	interact_label.position = Vector2(600, 762)
-	interact_label.size = Vector2(400, 30)
+	interact_label.position = Vector2(0, 8)
+	interact_label.size = Vector2(280, 28)
 	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	interact_label.visible = false
-	add_child(interact_label)
+	interact_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	interact_panel.add_child(interact_label)
+	controls_panel = Panel.new()
+	controls_panel.position = Vector2(14, 826)
+	controls_panel.size = Vector2(430, 58)
+	controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls_panel.z_index = 60
+	var controls_style := StyleBoxFlat.new()
+	controls_style.bg_color = Color(0.02, 0.05, 0.06, 0.48)
+	controls_style.border_width_left = 2
+	controls_style.border_width_top = 2
+	controls_style.border_width_right = 2
+	controls_style.border_width_bottom = 2
+	controls_style.border_color = Color(0.55, 0.78, 0.72, 0.35)
+	controls_style.corner_radius_top_left = 6
+	controls_style.corner_radius_top_right = 6
+	controls_style.corner_radius_bottom_left = 6
+	controls_style.corner_radius_bottom_right = 6
+	controls_panel.add_theme_stylebox_override("panel", controls_style)
+	add_child(controls_panel)
+	var controls_label := label("WASD 移动  |  鼠标瞄准\nSPACE 冲刺   左键蓄力   E 交互   M 地图   F1 设置", 13, Color("#dbe8e2"))
+	controls_label.position = Vector2(12, 7)
+	controls_label.size = Vector2(406, 44)
+	controls_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	controls_label.add_theme_constant_override("shadow_offset_x", 1)
+	controls_label.add_theme_constant_override("shadow_offset_y", 1)
+	controls_panel.add_child(controls_label)
+	rune_skill_panel = Panel.new()
+	rune_skill_panel.position = Vector2(1052, 804)
+	rune_skill_panel.size = Vector2(82, 82)
+	rune_skill_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rune_style := StyleBoxFlat.new()
+	rune_style.bg_color = Color(0.02, 0.05, 0.06, 0.78)
+	rune_style.border_width_left = 2
+	rune_style.border_width_top = 2
+	rune_style.border_width_right = 2
+	rune_style.border_width_bottom = 2
+	rune_style.border_color = Color(0.45, 0.85, 0.95, 0.65)
+	rune_style.corner_radius_top_left = 8
+	rune_style.corner_radius_top_right = 8
+	rune_style.corner_radius_bottom_left = 8
+	rune_style.corner_radius_bottom_right = 8
+	rune_skill_panel.add_theme_stylebox_override("panel", rune_style)
+	add_child(rune_skill_panel)
+	var rune_icon := RuneDiamondIcon.new()
+	rune_icon.position = Vector2(15, 2)
+	rune_icon.size = Vector2(52, 52)
+	rune_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rune_skill_panel.add_child(rune_icon)
+	rune_cd_label = label("", 18, Color("#ffffff"))
+	rune_cd_label.position = Vector2(0, 22)
+	rune_cd_label.size = Vector2(82, 28)
+	rune_cd_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rune_cd_label.visible = false
+	rune_cd_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rune_skill_panel.add_child(rune_cd_label)
+	rune_charge_label = label("2/2", 13, Color("#bff4ff"))
+	rune_charge_label.position = Vector2(0, 55)
+	rune_charge_label.size = Vector2(82, 20)
+	rune_charge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rune_charge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rune_skill_panel.add_child(rune_charge_label)
+	var gear_button := Button.new()
+	gear_button.position = Vector2(1196, 16)
+	gear_button.size = Vector2(36, 36)
+	gear_button.text = "⚙"
+	gear_button.flat = true
+	gear_button.add_theme_font_override("font", ui_font)
+	gear_button.add_theme_font_size_override("font_size", 25)
+	gear_button.add_theme_color_override("font_color", Color("#e8fbff"))
+	gear_button.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	gear_button.add_theme_color_override("font_pressed_color", Color("#9fe8ff"))
+	gear_button.focus_mode = Control.FOCUS_NONE
+	gear_button.z_index = 90
+	gear_button.tooltip_text = "设置（F1）"
+	gear_button.visible = false
+	gear_button.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
+	add_child(gear_button)
+	settings_panel = Control.new()
+	settings_panel.position = Vector2(1278, 104)
+	settings_panel.size = Vector2(308, 154)
+	settings_panel.visible = false
+	settings_panel.z_index = 90
+	add_child(settings_panel)
+	var settings_title := label("设置 · F1", 18, Color("#bff4ff"))
+	settings_title.position = Vector2(16, 8)
+	settings_panel.add_child(settings_title)
+	vfx_preview_toggle = CheckButton.new()
+	vfx_preview_toggle.position = Vector2(12, 40)
+	vfx_preview_toggle.size = Vector2(190, 38)
+	vfx_preview_toggle.text = "特效预览"
+	vfx_preview_toggle.button_pressed = false
+	vfx_preview_toggle.focus_mode = Control.FOCUS_NONE
+	vfx_preview_toggle.add_theme_font_override("font", ui_font)
+	vfx_preview_toggle.add_theme_font_size_override("font_size", 15)
+	vfx_preview_toggle.add_theme_color_override("font_color", Color("#dbe8e2"))
+	vfx_preview_toggle.toggled.connect(func(on: bool):
+		vfx_preview_enabled = on
+		vfx_test_button.disabled = not on
+		if is_instance_valid(vfx_test_button):
+			vfx_test_button.modulate = Color.WHITE if on else Color(0.55, 0.60, 0.62, 0.75)
+	)
+	settings_panel.add_child(vfx_preview_toggle)
+	vfx_test_button = Button.new()
+	vfx_test_button.position = Vector2(16, 90)
+	vfx_test_button.size = Vector2(180, 42)
+	vfx_test_button.text = "播放下一特效"
+	vfx_test_button.theme = WOOD_THEME
+	vfx_test_button.add_theme_font_override("font", ui_font)
+	vfx_test_button.add_theme_font_size_override("font_size", 14)
+	vfx_test_button.focus_mode = Control.FOCUS_NONE
+	vfx_test_button.disabled = true
+	vfx_test_button.modulate = Color(0.55, 0.60, 0.62, 0.75)
+	vfx_test_button.pressed.connect(func(): vfx_test_requested.emit())
+	settings_panel.add_child(vfx_test_button)
 	bag_root = Control.new()
 	bag_root.position = Vector2(1240, 16)
 	bag_root.size = Vector2(350, 44)
@@ -336,14 +507,14 @@ func build_ui() -> void:
 	add_child(minimap)
 	dungeon_map = DungeonMap.new()
 	dungeon_map.position = Vector2(14, 14)
-	dungeon_map.size = Vector2(448, 78)
+	dungeon_map.size = Vector2(300, 220)
 	dungeon_map.player = player
 	dungeon_map.font = ui_font
 	dungeon_map.visible = false
 	add_child(dungeon_map)
 	update_minimap_refs()
 
-func setup_dungeon_map(path_points: PackedVector2Array, mini_points: Array, final_point: Vector2, stage: int, level_size := "40 × 60", is_big := false) -> void:
+func setup_dungeon_map(path_points: PackedVector2Array, mini_points: Array, final_point: Vector2, stage: int, level_size := "40 × 60", is_big := false, mask: Node2D = null) -> void:
 	dungeon_mode = true
 	if is_instance_valid(map_frame):
 		map_frame.visible = false
@@ -358,6 +529,8 @@ func setup_dungeon_map(path_points: PackedVector2Array, mini_points: Array, fina
 		dungeon_map.level_size = level_size
 		dungeon_map.is_big = is_big
 		dungeon_map.player = player
+		dungeon_map.mask = mask
+		dungeon_map.rebuild_terrain()
 		dungeon_map.queue_redraw()
 
 func update_minimap_refs() -> void:
@@ -369,6 +542,11 @@ func update_minimap_refs() -> void:
 		dungeon_map.player = player
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_F1 or event.physical_keycode == KEY_F1):
+		if is_instance_valid(settings_panel):
+			settings_panel.visible = not settings_panel.visible
+		get_viewport().set_input_as_handled()
+		return
 	if dungeon_mode and event.is_action_pressed("ui_cancel") and not is_instance_valid(end_panel):
 		if is_instance_valid(pause_panel):
 			_close_pause_menu()
@@ -379,6 +557,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("map"):
 		toggle_world_map()
 		get_viewport().set_input_as_handled()
+
+func enable_fog() -> void:
+	if is_instance_valid(fog_of_war):
+		return
+	fog_of_war = FogOfWarScript.new()
+	add_child(fog_of_war)
+	move_child(fog_of_war, 0)
+	fog_of_war.setup(player)
 
 func toggle_world_map() -> void:
 	if dungeon_mode:
@@ -470,6 +656,22 @@ func set_dungeon_time(seconds: float, final_boss: bool, level := 1, is_big := fa
 		dungeon_label.text = "第 %d 关 · BOSS 战 · 击破后开启传送门" % level
 		dungeon_label.add_theme_color_override("font_color", Color("#ff9a62"))
 
+func set_competitive_status(seconds: float, rivals: int, zone_radius: float, zone_damage: float, zone_center: Vector2, zone_started: bool, countdown: float) -> void:
+	if not is_instance_valid(dungeon_label):
+		return
+	dungeon_label.visible = true
+	var sec := int(seconds)
+	if not zone_started:
+		dungeon_label.text = "竞技模式 · 剩余剑士 %d · %02d:%02d · %.0f 秒后缩圈" % [rivals, sec / 60, sec % 60, countdown]
+	else:
+		dungeon_label.text = "竞技模式 · 剩余剑士 %d · %02d:%02d · 圈外伤害 %.0f" % [rivals, sec / 60, sec % 60, zone_damage]
+	dungeon_label.add_theme_color_override("font_color", Color("#ffcf7a"))
+	if is_instance_valid(dungeon_map):
+		dungeon_map.safe_center = zone_center
+		dungeon_map.safe_radius = zone_radius
+		dungeon_map.show_safe_zone = true
+		dungeon_map.queue_redraw()
+
 func set_bag(materials: Dictionary, gold: int) -> void:
 	if not is_instance_valid(bag_root):
 		return
@@ -486,6 +688,18 @@ func hide_bag() -> void:
 func set_cooldowns(_dash: float, ability: float) -> void:
 	if is_instance_valid(ability_bar):
 		ability_bar.value = ability
+
+func set_rune_skill(charges: int, max_charges: int, recharge: float) -> void:
+	if not is_instance_valid(rune_charge_label):
+		return
+	rune_charge_label.text = "%d/%d" % [charges, max_charges]
+	rune_charge_label.add_theme_color_override("font_color", Color("#bff4ff") if charges > 0 else Color("#ff9a8a"))
+	if is_instance_valid(rune_cd_label):
+		var show_cd := charges < max_charges and recharge > 0.0
+		rune_cd_label.visible = show_cd
+		rune_cd_label.text = "%.1fs" % recharge if show_cd else ""
+	if is_instance_valid(rune_skill_panel):
+		rune_skill_panel.modulate = Color.WHITE if charges > 0 else Color(0.72, 0.72, 0.72)
 
 func show_boss(current: float, maximum: float) -> void:
 	boss_bar.visible = true
@@ -628,7 +842,7 @@ func talent_glyph(id: String) -> Texture2D:
 			return ICON_PLAY
 		"blade_crit", "crit_thunder":
 			return ICON_STAR
-		"spirit_rate", "spirit_power", "spirit_double", "spirit_thunder", "thunder_talent":
+		"spirit_rate", "spirit_power", "spirit_double", "spirit_bounce", "spirit_thunder", "thunder_talent", "thunder_bounce", "thunder_power", "poison_thunder":
 			return ICON_GEM
 		"impact", "blade_strength":
 			return ICON_SHIELD
@@ -636,16 +850,86 @@ func talent_glyph(id: String) -> Texture2D:
 			return ICON_IRON
 
 func talent_desc(id: String, power: int) -> String:
+	var q := maxi(1, power)
 	match id:
+		"rapid":
+			return "射速 +%d%%，环绕剑转速 +%d%%" % [24 * q, 8 * q]
+		"power":
+			return "伤害 +%d%%" % (28 * q)
+		"blade_power":
+			return "环绕剑伤害 +%d%%" % (25 * q)
+		"blade_crit":
+			return "环绕剑暴击率 +%d%%（上限 60%%）" % (10 * q)
+		"blade_strength":
+			return "飞剑强度上限 +%d%%" % (35 * q)
+		"vitality":
+			return "最大生命 +%d，并恢复等量生命" % (25 * q)
+		"range_up":
+			return "普攻射程与近战范围 +%d%%" % (20 * q)
+		"magnet_range":
+			return "飞剑自动吸附范围 +%d 米" % q
+		"spin":
+			return "环绕剑旋转速度 +%d%%" % (25 * q)
+		"leech":
+			return "生命汲取 +%.1f%%" % (2.5 * q)
+		"spirit_power":
+			return "追踪飞剑伤害 +%d%%" % (30 * q)
 		"hunter":
-			return "追踪飞剑命中后标记目标 6 秒；环绕剑命中标记目标时暴击率 +%d%%" % (10 * power)
+			return "追踪飞剑命中后标记目标 6 秒；环绕剑命中标记目标时暴击率 +%d%%" % (10 * q)
 		"dash_heart":
-			return "闪避冷却 -%d%%（最多 -80%%）" % (20 * power)
+			return "冲刺冷却 -%d%%（最多 -80%%）" % (20 * q)
+		"dash_thunder":
+			return "冲刺时向最近 %d 个敌人各落 1 道雷（共 %d 道）" % [q, q]
+		"thunder_bounce":
+			return "追踪飞剑弹射次数 +%d" % q
+		"thunder_power":
+			return "雷电伤害 +%d%%" % (25 * q)
+		"poison_thunder":
+			return "中毒目标每次毒伤引发一次落雷"
+		"poison_gas":
+			return "蓄力技能改为在鼠标位置释放持续 5 秒的毒气"
+		"kill_damage":
+			return "每击杀 1 个敌人，伤害 +%.1f%%（永久叠加）" % (0.1 * q)
+		"kill_spin":
+			return "每击杀 1 个敌人，环绕剑转速 +%.1f%%（永久叠加）" % (0.1 * q)
+		"kill_speed":
+			return "每击杀 1 个敌人，移动速度 +%.1f%%（永久叠加）" % (0.1 * q)
+		"dash_charge":
+			return "获得 %d 次无冷却连续冲刺" % q
+		"dash_distance":
+			return "冲刺距离 +%d%%（每层 10%%，最多 50%%）" % (10 * q)
+		"dash_spin":
+			return "冲刺时绕剑旋转速度提升 %d 倍" % q
+		"orbit_radius":
+			return "绕剑直径 +%d%%，每圈容量同步增加" % (20 * q)
+		"pierce":
+			return "投射物穿透 +%d" % q
+		"orbit":
+			return "增加 %d 个环绕剑" % q
+		"orbit_double":
+			return "环绕剑数量翻倍 %d 次（受当前容量限制）" % q
+		"spirit_double":
+			return "追踪飞剑数量翻倍 %d 次（最多 5 层）" % q
+		"orbit_range":
+			return "绕剑直径 +%d%%，每圈容量同步增加" % (20 * q)
+		"spirit_rate":
+			return "追踪飞剑频率 +%d%%" % int(round((pow(1.25, q) - 1.0) * 100.0))
+		"spirit_more":
+			return "追踪飞剑数量 +%d" % (2 * q)
+		"spirit_bounce":
+			return "追踪剑弹射次数 +%d（最多 +4）" % q
+		"blade_size":
+			return "巨剑 +%d 层（每层体积 +25%%，最多 5 层）" % q
+		"multishot":
+			return "普攻射速 +%d 段" % q
+		"multi_fan":
+			return "普攻射速 +%d 段，单发伤害 -%d%%" % [2 * q, int(round((1.0 - pow(0.9, q)) * 100.0))]
+		"multi_storm":
+			return "普攻射速 +%d 段，单发伤害 -%d%%" % [3 * q, int(round((1.0 - pow(0.82, q)) * 100.0))]
+		"multi_precise":
+			return "普攻射速 +%d 段，单发伤害 +%d%%" % [q, int(round((pow(1.1, q) - 1.0) * 100.0))]
 		_:
-			var base := str(upgrade_data[id].get("desc", ""))
-			if power > 1 and SCALED_TALENTS.has(id):
-				return "%s（%s品质 · 数值 ×%d）" % [base, QUALITY_NAMES.get(power, "白"), power]
-			return base
+			return str(upgrade_data[id].get("desc", ""))
 
 func _pick(id: String, power := 1) -> void:
 	upgrade_selected.emit(id, power)
@@ -712,13 +996,22 @@ func _close_pause_menu() -> void:
 		pause_panel = null
 	get_tree().paused = false
 
-func set_interact_prompt(text: String) -> void:
-	if not is_instance_valid(interact_label):
+func set_interact_prompt(text: String, world_pos := Vector2.INF) -> void:
+	if not is_instance_valid(interact_label) or not is_instance_valid(interact_panel):
 		return
 	interact_label.text = text
-	interact_label.visible = not text.is_empty()
+	interact_panel.visible = not text.is_empty()
+	if text.is_empty():
+		return
+	var screen_pos := Vector2(800, 760)
+	if world_pos != Vector2.INF:
+		screen_pos = get_viewport().get_canvas_transform() * world_pos + Vector2(0, -86)
+	interact_panel.position = Vector2(
+		clampf(screen_pos.x - interact_panel.size.x * 0.5, 12.0, 1600.0 - interact_panel.size.x - 12.0),
+		clampf(screen_pos.y - interact_panel.size.y * 0.5, 12.0, 900.0 - interact_panel.size.y - 12.0)
+	)
 
-func show_end(victory: bool, elapsed: float, kills: int, talents: int) -> void:
+func show_end(victory: bool, elapsed: float, kills: int, talents: int, loot_text := "") -> void:
 	set_interact_prompt("")
 	if is_instance_valid(upgrade_panel):
 		upgrade_panel.queue_free()
@@ -735,13 +1028,21 @@ func show_end(victory: bool, elapsed: float, kills: int, talents: int) -> void:
 	add_child(end_panel)
 	var end_title := "游戏失败"
 	if victory:
-		end_title = "历练成功" if dungeon_mode else "区域净化完成"
+		if competitive_mode:
+			end_title = "竞技获胜 · 最后存活者"
+		else:
+			end_title = "历练成功" if dungeon_mode else "区域净化完成"
+	elif competitive_mode:
+		end_title = "竞技失败 · 被淘汰"
 	elif dungeon_mode:
 		end_title = "历练失败 · 本局结束"
 	var title := label(end_title, 34, Color("#f0bd63") if victory else Color("#ef765a"))
 	title.position = Vector2(600, 200)
 	end_panel.add_child(title)
-	var stat := label("坚持时间  %02d:%02d\n击破敌人  %d\n已获天赋  %d" % [int(elapsed) / 60, int(elapsed) % 60, kills, talents], 18, Color("#c8d8d7"))
+	var stat_text := "坚持时间  %02d:%02d\n击破敌人  %d\n已获天赋  %d" % [int(elapsed) / 60, int(elapsed) % 60, kills, talents]
+	if not loot_text.is_empty():
+		stat_text += "\n携带战利品  " + loot_text
+	var stat := label(stat_text, 18, Color("#c8d8d7"))
 	stat.position = Vector2(640, 280)
 	stat.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	end_panel.add_child(stat)
@@ -749,7 +1050,7 @@ func show_end(victory: bool, elapsed: float, kills: int, talents: int) -> void:
 		var city_button := Button.new()
 		city_button.position = Vector2(620, 470)
 		city_button.size = Vector2(190, 48)
-		city_button.text = "返回洞府"
+		city_button.text = "携带战利品离开" if competitive_mode else "返回洞府"
 		city_button.theme = WOOD_THEME
 		city_button.add_theme_font_size_override("font_size", 16)
 		city_button.add_theme_font_override("font", ui_font)
@@ -836,34 +1137,86 @@ class DungeonMap extends Control:
 	var path_points: PackedVector2Array = PackedVector2Array()
 	var mini_points: Array = []
 	var final_point := Vector2.ZERO
+	var mask: Node2D
+	var terrain_texture: ImageTexture
+	var terrain_bounds := Rect2()
+	var safe_center := Vector2.ZERO
+	var safe_radius := 0.0
+	var show_safe_zone := false
 
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	func _process(_delta: float) -> void:
 		queue_redraw()
 
-	func _draw() -> void:
-		if path_points.size() < 2:
+	func rebuild_terrain() -> void:
+		terrain_texture = null
+		if not is_instance_valid(mask) or path_points.size() < 2:
 			return
+		var half_width: float = float(mask.get("half_width"))
+		var min_p: Vector2
+		var max_p: Vector2
+		if bool(mask.get("square_mode")):
+			var square_rect: Rect2 = mask.get("square_rect")
+			min_p = square_rect.position
+			max_p = square_rect.end
+		else:
+			min_p = path_points[0] - Vector2(half_width, half_width)
+			max_p = path_points[0] + Vector2(half_width, half_width)
+			for p in path_points:
+				min_p.x = minf(min_p.x, p.x - half_width)
+				min_p.y = minf(min_p.y, p.y - half_width)
+				max_p.x = maxf(max_p.x, p.x + half_width)
+				max_p.y = maxf(max_p.y, p.y + half_width)
+			for arena in mask.get("arenas"):
+				var center: Vector2 = arena["pos"]
+				var reach: float = float(arena["radius"]) + float(arena["bonus"])
+				min_p.x = minf(min_p.x, center.x - reach)
+				min_p.y = minf(min_p.y, center.y - reach)
+				max_p.x = maxf(max_p.x, center.x + reach)
+				max_p.y = maxf(max_p.y, center.y + reach)
+			min_p -= Vector2(36, 36)
+			max_p += Vector2(36, 36)
+		var cell_size: float = float(mask.call("cell_size"))
+		var min_tx := floori(min_p.x / cell_size) - 1
+		var min_ty := floori(min_p.y / cell_size) - 1
+		var max_tx := ceili(max_p.x / cell_size) + 1
+		var max_ty := ceili(max_p.y / cell_size) + 1
+		var grid_w := maxi(1, max_tx - min_tx)
+		var grid_h := maxi(1, max_ty - min_ty)
+		terrain_bounds = Rect2(Vector2(min_tx, min_ty) * cell_size, Vector2(grid_w, grid_h) * cell_size)
+		var image := Image.create(grid_w, grid_h, false, Image.FORMAT_RGBA8)
+		for gy in grid_h:
+			for gx in grid_w:
+				var center := Vector2((min_tx + gx + 0.5) * cell_size, (min_ty + gy + 0.5) * cell_size)
+				var blocked: bool = mask.is_blocked_at(center, 0.0)
+				image.set_pixel(gx, gy, Color(1, 1, 1, 0.0) if blocked else Color(1, 1, 1, 1.0))
+		terrain_texture = ImageTexture.create_from_image(image)
+
+	func _draw() -> void:
 		var area := Rect2(8, 8, size.x - 16, size.y - 16)
-		var min_p := path_points[0]
-		var max_p := path_points[0]
-		for p in path_points:
-			min_p.x = minf(min_p.x, p.x)
-			min_p.y = minf(min_p.y, p.y)
-			max_p.x = maxf(max_p.x, p.x)
-			max_p.y = maxf(max_p.y, p.y)
-		var span := max_p - min_p
-		var scale := minf(area.size.x / maxf(1.0, span.x), area.size.y / maxf(1.0, span.y))
-		var offset := area.position + (area.size - span * scale) * 0.5
-		var map_points := PackedVector2Array()
-		for p in path_points:
-			map_points.append(offset + (p - min_p) * scale)
-		draw_polyline(map_points, Color(1.0, 1.0, 1.0, 0.65), 5.0)
-		if is_instance_valid(player):
-			var pp: Vector2 = offset + (player.global_position - min_p) * scale
-			draw_circle(pp, 5.5, Color("#ffd478"))
+		area = Rect2(area.position + area.size * 0.1, area.size * 0.8)
+		var draw_rect_area := Rect2()
+		if is_instance_valid(terrain_texture) and terrain_bounds.size.x > 1.0:
+			var scale := minf(area.size.x / terrain_bounds.size.x, area.size.y / terrain_bounds.size.y)
+			var draw_size := terrain_bounds.size * scale
+			var draw_pos := area.position + (area.size - draw_size) * 0.5
+			draw_rect_area = Rect2(draw_pos, draw_size)
+			draw_texture_rect(terrain_texture, draw_rect_area, false, Color(0.78, 0.78, 0.78, 0.80))
+			draw_rect(draw_rect_area, Color(0.62, 0.64, 0.64, 0.58), false, 2.0)
+			if show_safe_zone and safe_radius > 0.0:
+				var safe_pos := draw_pos + (safe_center - terrain_bounds.position) * scale
+				draw_arc(safe_pos, safe_radius * scale, 0, TAU, 80, Color(0.45, 1.0, 0.55, 0.9), 2.0)
+				draw_circle(safe_pos, safe_radius * scale, Color(0.30, 0.90, 0.38, 0.06))
+		if is_instance_valid(player) and terrain_bounds.size.x > 1.0:
+			var scale := minf(area.size.x / terrain_bounds.size.x, area.size.y / terrain_bounds.size.y)
+			var draw_size := terrain_bounds.size * scale
+			var draw_pos := area.position + (area.size - draw_size) * 0.5
+			var pp := draw_pos + (player.global_position - terrain_bounds.position) * scale
+			draw_circle(pp, 4.5, Color("#111414"))
+			draw_arc(pp, 7.0, 0, TAU, 16, Color(0.72, 0.74, 0.74, 0.7), 1.5)
 
 class Minimap extends Control:
 	var world: ArenaWorld
@@ -996,3 +1349,34 @@ class TalentSphere extends Control:
 		draw_arc(center, radius * 0.72, -0.7, 1.5, 40, Color(1, 1, 1, 0.16), 2.0)
 		if glyph:
 			draw_texture_rect(glyph, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false, Color(1, 1, 1, 0.92))
+
+class RuneDiamondIcon extends Control:
+	var phase := 0.0
+
+	func _ready() -> void:
+		set_process(true)
+
+	func _process(delta: float) -> void:
+		phase += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		var center := size * 0.5
+		var pulse := 1.0 + sin(phase * 4.0) * 0.06
+		draw_circle(center, 22.0 * pulse, Color(1.0, 0.16, 0.04, 0.10))
+		draw_circle(center, 14.0 * pulse, Color(1.0, 0.42, 0.06, 0.16))
+		var outer := PackedVector2Array([
+			center + Vector2(0, -18) * pulse,
+			center + Vector2(11, 0) * pulse,
+			center + Vector2(0, 18) * pulse,
+			center + Vector2(-11, 0) * pulse,
+		])
+		draw_colored_polygon(outer, Color(1.0, 0.16, 0.02, 0.95))
+		var inner := PackedVector2Array([
+			center + Vector2(0, -10) * pulse,
+			center + Vector2(6, 0) * pulse,
+			center + Vector2(0, 10) * pulse,
+			center + Vector2(-6, 0) * pulse,
+		])
+		draw_colored_polygon(inner, Color(1.0, 0.72, 0.18, 0.98))
+		draw_circle(center, 3.0 * pulse, Color(1.0, 0.98, 0.82, 0.95))

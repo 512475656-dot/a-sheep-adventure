@@ -1,17 +1,32 @@
 extends Node2D
-
 signal return_to_menu
 signal next_level(level_id: int)
 signal return_to_city
 signal restart_dungeon_requested
 signal dungeon_level_cleared(run_state: Dictionary)
-
 var level_id := 0
 var dungeon_mode := false
 var dungeon_minute := 0
 var dungeon_final_boss: EmberEnemy
 var dungeon_cleared := false
 var dungeon_is_big := false
+var competitive_mode := false
+var competitive_zone_radius := 2400.0
+var competitive_zone_timer := 0.0
+var competitive_zone_tick := 0.0
+var competitive_zone_damage := 2.0
+var competitive_zone_node: Node2D
+var competitive_zone_started := false
+var competitive_countdown := 10.0
+var competitive_zone_shrinks := 0
+var competitive_win_timer := 0.5
+var competitive_focus_id := 0
+var competitive_focus_timer := 0.0
+var vfx_test_step := 0
+var grass_patches: Array[Node2D] = []
+var wilderness_patches: Array[Node2D] = []
+var competitive_rivals: Array[EmberEnemy] = []
+var small_mirror := false
 var run_level := 1
 var run_tier := 1
 var run_upgrades: Array[String] = []
@@ -39,16 +54,20 @@ var run_materials := {"玄铁": 0, "灵石": 0, "妖丹": 0}
 var boss_damage_mult := 1.0
 var sword_drop_bonus := 0.0
 var spirit_stone_bonus := 0.0
+var iron_drop_bonus := 0.0
+var demon_drop_bonus := 0.0
 var gold_gain_mult := 1.0
 var xp_gain_mult := 1.0
 var chest_rate_mult := 1.0
 var extra_chests := 0
 var weapon_id := ""
-var orbit_gift_interval := 5.0
+var spirit_sword_range := 800.0
+var spirit_launch_queue: Array[Dictionary] = []
+var spirit_launch_running := false
+var orbit_gift_interval := 8.0
 var orbit_gift_timer := 0.0
 var enemy_lod_timer := 0.0
-
-# 距离难度与 BOSS 分布参数
+# Distance/difficulty and BOSS distribution parameters
 @export var pixels_per_meter := 48.0
 @export var region_meters := 250.0
 @export var boss_ring_meters := 50.0
@@ -57,11 +76,10 @@ var enemy_lod_timer := 0.0
 const DUNGEON_CELL := 48.0
 const LEVELS_PER_CYCLE := 6
 const SMALL_LEVEL_METERS := Vector2(50.0, 50.0)
-const BIG_LEVEL_METERS := Vector2(60.0, 60.0)
+const BIG_LEVEL_METERS := Vector2(50.0, 36.0)
 var spawn_origin := Vector2.ZERO
 var next_boss_ring := 1
 var world: ArenaWorld
-
 const PlayerScript = preload("res://scripts/player.gd")
 const EnemyScript = preload("res://scripts/enemy.gd")
 const ProjectileScript = preload("res://scripts/projectile.gd")
@@ -74,6 +92,14 @@ const IMPACT_SOUND = preload("res://audio/sword_hit.wav")
 const MONSTER_HIT_SOUND = preload("res://audio/monster_hit.wav")
 const ROTATE_LOOP_SOUND = preload("res://audio/rotate_loop.wav")
 const SpiritSwordScript = preload("res://scripts/spirit_sword.gd")
+const LightPillarScript = preload("res://scripts/light_pillar.gd")
+const RuneOrbScript = preload("res://scripts/rune_orb.gd")
+const PoisonCloudScript = preload("res://scripts/poison_cloud.gd")
+const BossExplosionScript = preload("res://scripts/boss_explosion.gd")
+const ZoneRingScript = preload("res://scripts/zone_ring.gd")
+const HealthPotionScript = preload("res://scripts/health_potion.gd")
+const StealthGrassScript = preload("res://scripts/stealth_grass.gd")
+const WildernessPatchScript = preload("res://scripts/wilderness_patch.gd")
 const TreasureChestScript = preload("res://scripts/treasure_chest.gd")
 const TalentOrbScript = preload("res://scripts/talent_orb.gd")
 const MaterialPickupScript = preload("res://scripts/material_pickup.gd")
@@ -94,7 +120,6 @@ const LOOT_COLORS := {
 	"玄铁": Color("#b8c6d2"), "灵石": Color("#8fd8ff"), "妖丹": Color("#ff8e6b"),
 	"金币": Color("#ffd36b")
 }
-
 var player: EmberPlayer
 var hud: GameHUD
 var camera: Camera2D
@@ -135,7 +160,31 @@ var rotate_audio: AudioStreamPlayer
 var dungeon_music: AudioStreamPlayer
 var blade_damage := 13.0
 var state: Node
-
+func _build_competitive_level() -> void:
+	var size_px := 200.0 * pixels_per_meter
+	var center := spawn_origin
+	var half := size_px * 0.5
+	var points: Array[Vector2] = []
+	var start_side := 1.0 if rng.randf() < 0.5 else -1.0
+	points.append(center + Vector2(-start_side * half * 0.82, half * 0.68))
+	var segments := 5
+	for i in range(1, segments):
+		var t := float(i) / float(segments)
+		var x := -half * 0.72 + size_px * 0.72 * t
+		var y := half * (0.52 - float(i % 2) * 0.62 + rng.randf_range(-0.08, 0.08))
+		points.append(center + Vector2(x * start_side, y))
+	points.append(center + Vector2(start_side * half * 0.78, -half * 0.72))
+	dungeon_path = PackedVector2Array(points)
+	dungeon_final_point = dungeon_path[dungeon_path.size() - 1]
+	dungeon_mini_points.clear()
+	dungeon_corridor_half_width = rng.randf_range(24.0, 32.0) * pixels_per_meter
+	dungeon_arenas.clear()
+	for i in 8:
+		dungeon_arenas.append({
+			"pos": center + Vector2(rng.randf_range(-half * 0.65, half * 0.65), rng.randf_range(-half * 0.65, half * 0.65)),
+			"radius": rng.randf_range(12.0, 24.0) * pixels_per_meter,
+			"bonus": rng.randf_range(6.0, 12.0) * pixels_per_meter
+		})
 func _build_dungeon_level() -> void:
 	var size_m: Vector2 = BIG_LEVEL_METERS if dungeon_is_big else SMALL_LEVEL_METERS
 	var width := size_m.x * pixels_per_meter
@@ -145,43 +194,61 @@ func _build_dungeon_level() -> void:
 	var right := spawn_origin.x + width * 0.5 - margin
 	var bottom := spawn_origin.y + height * 0.5 - margin
 	var top := spawn_origin.y - height * 0.5 + margin
-	var rows := 4 if dungeon_is_big else 3
-	var row_h := (bottom - top) / float(rows)
-	dungeon_path = PackedVector2Array()
-	var start_left := rng.randf() < 0.5
-	dungeon_path.append(Vector2(left if start_left else right, bottom - rng.randf_range(0.0, row_h * 0.18)))
-	for i in rows:
-		var target_x := right if ((i % 2 == 0) == start_left) else left
-		var y_leg := bottom - float(i + 1) * row_h
-		if i == rows - 1:
-			y_leg = top
-		var jitter := rng.randf_range(-0.10, 0.10) * row_h
-		dungeon_path.append(Vector2(target_x, y_leg + jitter))
-		if i < rows - 1:
-			dungeon_path.append(Vector2(target_x, y_leg + jitter - row_h * rng.randf_range(0.30, 0.60)))
-	if rng.randf() < 0.5:
-		for i in dungeon_path.size():
-			dungeon_path[i].y = spawn_origin.y * 2.0 - dungeon_path[i].y
+	if dungeon_is_big:
+		var room_y := (top + bottom) * 0.5
+		dungeon_path = PackedVector2Array([
+			Vector2(left, room_y),
+			Vector2(right, room_y)
+		])
+		dungeon_final_point = dungeon_path[1]
+		dungeon_mini_points.clear()
+		dungeon_mini_points.append(Vector2(left + (right - left) * 0.33, room_y))
+		dungeon_mini_points.append(Vector2(left + (right - left) * 0.66, room_y))
+		dungeon_corridor_half_width = height * 0.5 - margin - 18.0
+		return
+	var variant := (run_level - 1) % 3
+	small_mirror = variant == 1
+	var direction := -1.0 if small_mirror else 1.0
+	var main_y := spawn_origin.y + height * rng.randf_range(0.05, 0.14)
+	var upper_y := spawn_origin.y - height * rng.randf_range(0.18, 0.30)
+	var left_off := width * rng.randf_range(0.28, 0.38)
+	var mid_off := width * rng.randf_range(0.04, 0.14)
+	var right_off := width * rng.randf_range(0.28, 0.38)
+	if variant == 2:
+		left_off = width * 0.40
+		mid_off = width * 0.20
+		right_off = width * 0.38
+	var left_x := spawn_origin.x - left_off * direction
+	var mid_x := spawn_origin.x + mid_off * direction
+	var right_x := spawn_origin.x + right_off * direction
+	dungeon_path = PackedVector2Array([
+		Vector2(left_x, main_y + height * 0.12),
+		Vector2(left_x, main_y),
+		Vector2(mid_x, main_y),
+		Vector2(mid_x, upper_y),
+		Vector2(right_x, upper_y)
+	])
 	dungeon_final_point = dungeon_path[dungeon_path.size() - 1]
 	dungeon_mini_points.clear()
-	if dungeon_is_big:
-		var total := _path_length()
-		for frac in [0.33, 0.66]:
-			dungeon_mini_points.append(_path_point_at(total * frac))
-	dungeon_corridor_half_width = (6.0 if dungeon_is_big else 5.0) * pixels_per_meter
-
+	dungeon_corridor_half_width = rng.randf_range(7.2, 9.2) * pixels_per_meter
+	return
 func _build_boss_arenas() -> void:
 	dungeon_arenas.clear()
 	for p in dungeon_mini_points:
 		dungeon_arenas.append({"pos": p, "radius": 12.0 * pixels_per_meter, "bonus": 3.0 * pixels_per_meter})
+	if not dungeon_is_big:
+		var bump_side := 1.0 if small_mirror else -1.0
+		dungeon_arenas.append({
+			"pos": Vector2(spawn_origin.x + bump_side * SMALL_LEVEL_METERS.x * 0.16 * pixels_per_meter, spawn_origin.y - SMALL_LEVEL_METERS.y * 0.04 * pixels_per_meter),
+			"radius": 7.0 * pixels_per_meter,
+			"bonus": 4.5 * pixels_per_meter
+		})
 	dungeon_arenas.append({"pos": dungeon_final_point, "radius": 16.0 * pixels_per_meter, "bonus": (5.5 if dungeon_is_big else 4.5) * pixels_per_meter})
-
 func _path_length() -> float:
 	var total := 0.0
 	for i in range(dungeon_path.size() - 1):
 		total += dungeon_path[i].distance_to(dungeon_path[i + 1])
 	return total
-
 func _path_point_at(distance_along: float) -> Vector2:
 	var remaining := distance_along
 	for i in range(dungeon_path.size() - 1):
@@ -192,12 +259,10 @@ func _path_point_at(distance_along: float) -> Vector2:
 			return a.lerp(b, remaining / maxf(0.001, seg_len))
 		remaining -= seg_len
 	return dungeon_path[dungeon_path.size() - 1]
-
 func _level_scaling() -> float:
 	var tier_index := float(run_tier - 1)
 	var cycle_idx := float(((run_level - 1) % LEVELS_PER_CYCLE) + 1)
 	return 0.8 + tier_index * 0.55 + cycle_idx * 0.05
-
 func _apply_run_state() -> void:
 	run_upgrades.clear()
 	run_qualities.clear()
@@ -222,7 +287,6 @@ func _apply_run_state() -> void:
 	if float(run_state.get("hp", 0.0)) > 0.0:
 		player.hp = clampf(float(run_state["hp"]), 1.0, player.max_hp)
 		player.hp_changed.emit(player.hp, player.max_hp)
-
 func _offer_starting_talent() -> void:
 	if ended or not is_instance_valid(hud):
 		return
@@ -233,7 +297,6 @@ func _offer_starting_talent() -> void:
 		return
 	pending_talent_advance = false
 	_show_talent_choices("开局天赋 · 选择一项传承")
-
 func _start_dungeon_music() -> void:
 	var parent := get_parent()
 	if is_instance_valid(parent) and parent.has_method("stop_hub_music"):
@@ -251,7 +314,6 @@ func _start_dungeon_music() -> void:
 		dungeon_music.play()
 		var tw := create_tween()
 		tw.tween_property(dungeon_music, "volume_db", MUSIC_DB, 1.2)
-
 func _ready() -> void:
 	state = get_node_or_null("/root/GameState")
 	rng.randomize()
@@ -261,40 +323,64 @@ func _ready() -> void:
 		interact_event.physical_keycode = KEY_E
 		InputMap.action_add_event("interact", interact_event)
 	if dungeon_mode:
-		run_level = maxi(1, int(run_state.get("level", 1)))
-		run_tier = int((run_level - 1) / LEVELS_PER_CYCLE) + 1
-		dungeon_is_big = run_level % LEVELS_PER_CYCLE == 0
-		scaling = _level_scaling()
-		spawn_origin = Vector2(12000.0, 12000.0)
-		_build_dungeon_level()
-		_build_boss_arenas()
-		dungeon_start_pos = dungeon_path[0]
-		max_bosses = 0
+		if competitive_mode:
+			Engine.max_fps = 60
+			run_level = 1
+			run_tier = 1
+			dungeon_is_big = false
+			scaling = 1.0
+			spawn_origin = Vector2(12000.0, 12000.0)
+			_build_competitive_level()
+			dungeon_start_pos = _random_safe_zone_point()
+			max_bosses = 0
+		else:
+			run_level = maxi(1, int(run_state.get("level", 1)))
+			run_tier = int((run_level - 1) / LEVELS_PER_CYCLE) + 1
+			dungeon_is_big = run_level % LEVELS_PER_CYCLE == 0
+			scaling = _level_scaling()
+			spawn_origin = Vector2(12000.0, 12000.0)
+			_build_dungeon_level()
+			_build_boss_arenas()
+			dungeon_start_pos = dungeon_path[0]
+			max_bosses = 0
 	else:
 		var spawn_cell := Vector2i(rng.randi_range(-10, 10), rng.randi_range(-10, 10))
 		spawn_origin = (Vector2(spawn_cell) + Vector2(0.5, 0.5)) * region_meters * pixels_per_meter
 	world = ArenaWorld.new()
-	world.setup(region_pixels(), spawn_origin)
+	world.setup(region_pixels(), spawn_origin, clampi(run_tier, 1, 5))
 	add_child(world)
 	if dungeon_mode:
-		if run_tier >= 3:
-			world.modulate = Color(1.0, 0.91, 0.84)
-		elif run_tier == 2:
-			world.modulate = Color(0.88, 0.96, 1.0)
+		var chapter_tints := [
+			Color(1.0, 0.98, 0.93), Color(0.90, 0.96, 1.0),
+			Color(0.90, 1.0, 0.90), Color(1.0, 0.89, 0.83),
+			Color(0.92, 0.88, 1.0)
+		]
+		world.modulate = chapter_tints[clampi(run_tier, 1, 5) - 1]
+		if competitive_mode:
+			_apply_competitive_palette()
 	enemies.name="Enemies";projectiles.name="Projectiles";effects.name="Effects";pickups.name="Pickups";chests.name="Chests"
 	add_child(enemies);add_child(projectiles);add_child(effects);add_child(pickups);add_child(chests)
 	player=EmberPlayer.new();player.setup(self);player.global_position=dungeon_start_pos if dungeon_mode else spawn_origin;add_child(player)
 	if dungeon_mode:
 		dungeon_last_safe = player.global_position
-	if is_instance_valid(state):
+	if is_instance_valid(state) and not competitive_mode:
 		state.apply_to_player(player)
 		state.apply_to_game(self)
 	if dungeon_mode:
-		_apply_run_state()
+		if not competitive_mode:
+			_apply_run_state()
+		if run_level > 1 and is_instance_valid(state) and not competitive_mode:
+			var heal_lv: int = state.talent_level("level_heal")
+			if heal_lv > 0:
+				player.heal(float(heal_lv * 2))
 		dungeon_mask = DungeonMaskScript.new()
-		dungeon_mask.setup(dungeon_path, dungeon_corridor_half_width, 7000 + run_level * 97 + run_tier * 31, dungeon_arenas)
+		if competitive_mode:
+			var arena_size := 200.0 * pixels_per_meter
+			dungeon_mask.setup_square(Rect2(spawn_origin - Vector2(arena_size, arena_size) * 0.5, Vector2(arena_size, arena_size)), 9000 + run_level * 97)
+		else:
+			dungeon_mask.setup(dungeon_path, dungeon_corridor_half_width, 7000 + run_level * 97 + run_tier * 31, dungeon_arenas)
 		add_child(dungeon_mask)
-	camera=Camera2D.new();camera.position_smoothing_enabled=true;camera.position_smoothing_speed=9.0
+	camera=Camera2D.new();camera.position_smoothing_enabled=not competitive_mode;camera.position_smoothing_speed=9.0
 	add_child(camera);camera.make_current();camera.global_position=player.global_position;camera.reset_smoothing()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("warp="):
@@ -306,10 +392,13 @@ func _ready() -> void:
 	hud=GameHUD.new();add_child(hud)
 	hud.player = player
 	hud.world = world
+	hud.competitive_mode = competitive_mode
 	hud.update_minimap_refs()
+	if competitive_mode and is_instance_valid(state):
+		player.set_orbit_weapon(str(state.blade_skin))
 	if dungeon_mode:
-		var size_text := "%d × %d" % [int(BIG_LEVEL_METERS.x if dungeon_is_big else SMALL_LEVEL_METERS.x), int(BIG_LEVEL_METERS.y if dungeon_is_big else SMALL_LEVEL_METERS.y)]
-		hud.setup_dungeon_map(dungeon_path, dungeon_mini_points, dungeon_final_point, run_level, size_text, dungeon_is_big)
+		var size_text := "200 × 200 竞技" if competitive_mode else "%d × %d" % [int(BIG_LEVEL_METERS.x if dungeon_is_big else SMALL_LEVEL_METERS.x), int(BIG_LEVEL_METERS.y if dungeon_is_big else SMALL_LEVEL_METERS.y)]
+		hud.setup_dungeon_map(dungeon_path, dungeon_mini_points, dungeon_final_point, run_level, size_text, dungeon_is_big or competitive_mode, dungeon_mask)
 	hud.set_level(level_id)
 	player.died.connect(_on_player_died);player.hp_changed.connect(func(_a,_b): update_hud());player.dash_changed.connect(func(v):hud.set_cooldowns(v,player.get_ability_ratio()));player.ability_changed.connect(func(v):hud.set_cooldowns(player.get_dash_ratio(),v))
 	player.weapon_changed.connect(hud.set_weapon)
@@ -327,9 +416,13 @@ func _ready() -> void:
 	hud.upgrade_selected.connect(_on_upgrade);hud.restart_requested.connect(restart_game)
 	hud.menu_requested.connect(func(): return_to_menu.emit())
 	hud.city_requested.connect(_return_to_city)
+	hud.vfx_test_requested.connect(_cycle_vfx_test)
 	hud.next_requested.connect(func(): next_level.emit(level_id + 1))
 	if dungeon_mode:
-		_spawn_dungeon_population()
+		if competitive_mode:
+			_setup_competitive_mode()
+		else:
+			_spawn_dungeon_population()
 	else:
 		for i in 5:
 			spawn_enemy("chaser")
@@ -337,8 +430,15 @@ func _ready() -> void:
 	if dungeon_mode:
 		run_banked = false
 		_start_dungeon_music()
-		if run_level == 1 and run_upgrades.is_empty():
+		if run_level == 1 and run_upgrades.is_empty() and not competitive_mode:
 			call_deferred("_offer_starting_talent")
+	if OS.get_cmdline_user_args().has("vfx_demo"):
+		call_deferred("_run_vfx_demo")
+	if OS.get_cmdline_user_args().has("settings_demo"):
+		hud.settings_panel.visible = true
+		hud.vfx_preview_toggle.button_pressed = true
+		hud.vfx_test_button.disabled = false
+		hud.vfx_test_button.modulate = Color.WHITE
 	if OS.get_cmdline_user_args().has("chest_demo"):
 		spawn_chest()
 		for chest_node in chests.get_children():
@@ -351,6 +451,10 @@ func _ready() -> void:
 		_capture_boss_screenshot()
 	if OS.get_cmdline_user_args().has("test_dungeon_flow"):
 		_run_dungeon_flow_test()
+	if OS.get_cmdline_user_args().has("status_demo"):
+		_run_status_demo()
+	if OS.get_cmdline_user_args().has("mouse_demo"):
+		spawn_enemy("shooter", false, false, player.global_position + Vector2(130, 0))
 	if OS.get_cmdline_user_args().has("test_dungeon_death"):
 		_run_dungeon_death_test()
 	if OS.get_cmdline_user_args().has("test_dungeon_bounds"):
@@ -527,7 +631,17 @@ func _ready() -> void:
 				chest_node.take_spirit_hit(12.0)
 		await get_tree().create_timer(0.3).timeout
 		print("CHEST_FX_DONE")
-
+func _run_status_demo() -> void:
+	await get_tree().create_timer(0.4).timeout
+	var enemy := EmberEnemy.new()
+	enemy.setup(self, player, "tank", 1.0, false, false)
+	enemy.global_position = player.global_position + Vector2(130, -10)
+	enemies.add_child(enemy)
+	enemy.apply_poison(12.0, 6.0)
+	enemy.burn_time = 6.0
+	enemy.burn_tick = 0.5
+	player.weapon_poison = true
+	player.weapon_fire = true
 func _run_dungeon_death_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	player.take_damage(player.max_hp * 5.0)
@@ -540,14 +654,12 @@ func _run_dungeon_death_test() -> void:
 				button_texts.append(child.text)
 	print("DEATH_TEST panel=%s buttons=%s talents=%d" % [str(panel_ok), ",".join(button_texts), run_upgrades.size()])
 	get_tree().quit()
-
 func _capture_talent_screenshot() -> void:
 	await get_tree().create_timer(1.3).timeout
 	var img := get_viewport().get_texture().get_image()
 	img.save_png("res://talent_shot.png")
 	print("TALENT_SHOT_SAVED")
 	get_tree().quit()
-
 func _capture_boss_screenshot() -> void:
 	await get_tree().create_timer(0.8).timeout
 	if is_instance_valid(hud) and is_instance_valid(hud.upgrade_panel):
@@ -565,7 +677,6 @@ func _capture_boss_screenshot() -> void:
 	img.save_png("res://boss_shot.png")
 	print("BOSS_SHOT_SAVED portal=%s pickups=%d" % [str(portal_ready), pickups.get_child_count()])
 	get_tree().quit()
-
 func _run_talent_quality_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	if is_instance_valid(hud) and is_instance_valid(hud.upgrade_panel):
@@ -593,7 +704,6 @@ func _run_talent_quality_test() -> void:
 	print("TALENT_CARRY hunter=%.2f enabled=%s" % [player.hunter_crit_bonus, str(player.hunter_mark_enabled)])
 	print("QUALITY_ROLLS white=%d blue=%d purple=%d gold=%d" % [counts[1], counts[2], counts[3], counts[4]])
 	get_tree().quit()
-
 func _run_aggro_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	if is_instance_valid(hud) and is_instance_valid(hud.upgrade_panel):
@@ -620,7 +730,6 @@ func _run_aggro_test() -> void:
 	probe.take_damage(1.0, false, false, false, false)
 	print("AGGRO_HIT active=%s mem=%.1f" % [str(probe.aggro_active), probe.aggro_memory])
 	get_tree().quit()
-
 func _run_dungeon_bounds_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	if is_instance_valid(hud) and is_instance_valid(hud.upgrade_panel):
@@ -658,7 +767,6 @@ func _run_dungeon_bounds_test() -> void:
 	print("BOUNDS_CHEST blocked=%s off=%.0f" % [str(dungeon_mask.is_blocked_at(cp, 42.0)), cp.distance_to(cn)])
 	print("BOUNDS_MUSIC playing=%s loop=%s len=%.1fs" % [str(dungeon_music.playing), str(dungeon_music.stream.loop), dungeon_music.stream.get_length()])
 	get_tree().quit()
-
 func _run_dungeon_flow_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	print("FLOW_START level=%d big=%s tier=%d upgrades=%d blades=%d hp=%.0f/%.0f path_len=%.0fm scale=%.2f music=%.1fs loop=%s" % [run_level, str(dungeon_is_big), run_tier, run_upgrades.size(), player.orbit_count, player.hp, player.max_hp, _path_length() / pixels_per_meter, scaling, dungeon_music.stream.get_length() if is_instance_valid(dungeon_music) else -1.0, str(dungeon_music.stream.loop) if is_instance_valid(dungeon_music) and dungeon_music.stream is AudioStreamMP3 else "?"])
@@ -698,7 +806,6 @@ func _run_dungeon_flow_test() -> void:
 	else:
 		print("FLOW_DONE")
 		get_tree().quit()
-
 func _run_rival_combat_test() -> void:
 	spawn_rival()
 	spawn_rival()
@@ -714,7 +821,6 @@ func _run_rival_combat_test() -> void:
 		await get_tree().create_timer(3.0).timeout
 		if is_instance_valid(rivals[0]) and is_instance_valid(rivals[1]):
 			print("RIVAL_COMBAT=%.1f/%.1f -> %.1f/%.1f" % [hp0, hp1, rivals[0].hp, rivals[1].hp])
-
 func _run_post_boss_test() -> void:
 	player.global_position = spawn_origin
 	for i in 3:
@@ -728,7 +834,6 @@ func _run_post_boss_test() -> void:
 		player.apply_level_bonus()
 	if chaser:
 		print("POST_BOSS scaling=%.2f chaser_dmg=%.1f chaser_hp=%.1f player_maxhp=%.1f" % [scaling, chaser.damage, chaser.max_hp, player.max_hp])
-
 func _run_loot_test() -> void:
 	var boss := EmberEnemy.new()
 	boss.setup(self, player, "boss", 1.0, false, true, 1.0, 1)
@@ -745,14 +850,12 @@ func _run_loot_test() -> void:
 		elif pickup_node is TalentOrb:
 			orbs += 1
 	print("LOOT_TEST blades=%d orbs=%d" % [blades, orbs])
-
 func _run_double_talent_test() -> void:
 	player.apply_upgrade("orbit_double")
 	player.sword_spirit_unlocked = true
 	player.apply_upgrade("spirit_double")
 	player.apply_upgrade("spirit_double")
 	print("DOUBLE_TALENTS orbit=%d spirit=%d" % [player.orbit_count, player.spirit_count])
-
 func _run_new_talent_test() -> void:
 	player.apply_upgrade("blade_size")
 	player.apply_upgrade("range_up")
@@ -760,7 +863,6 @@ func _run_new_talent_test() -> void:
 	player.apply_level_bonus()
 	player.apply_level_bonus()
 	print("NEW_TALENTS size=%.2f range=%.2f level_dmg=%.2f" % [player.blade_size_mult, player.attack_range_mult, player.level_damage_mult])
-
 func _run_boss_damage_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	spawn_ring_boss(1)
@@ -783,13 +885,11 @@ func _run_boss_damage_test() -> void:
 		print("BOSS_DMG_BEFORE=%.1f AFTER=%.1f MAX=%.1f DMG=%.1f PLAYER_HP=%.1f" % [before, boss_node.hp, boss_node.max_hp, boss_node.damage, player.hp])
 	else:
 		print("BOSS_DMG_TEST=dead")
-
 func _run_multishot_test() -> void:
 	player.apply_upgrade("multi_fan")
 	player.apply_upgrade("multi_storm")
 	player.apply_upgrade("multi_precise")
 	print("MULTISHOT=%d PROJECTILE_DMG=%.2f" % [player.multishot, player.projectile_damage_mult])
-
 func _run_upgrade_card_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	show_level_up()
@@ -839,11 +939,9 @@ func _run_upgrade_card_test() -> void:
 		_run_boss_tier_test()
 	if OS.get_cmdline_user_args().has("test_blade_strength"):
 		_run_blade_strength_test()
-
 func _run_blade_strength_test() -> void:
 	player.apply_upgrade("blade_strength")
 	print("BLADE_STRENGTH_TEST_MAX=%.1f CURRENT=%.1f" % [player.blade_strength_max, player.blade_strengths[0]])
-
 func _run_blade_break_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	var bullet := EmberProjectile.new()
@@ -853,14 +951,12 @@ func _run_blade_break_test() -> void:
 	projectiles.add_child(bullet)
 	await get_tree().create_timer(2.4).timeout
 	print("BLADE_BREAK_LEFT=%d PICKUPS=%d STRENGTH=%.1f" % [player.orbit_count, pickups.get_child_count(), player.average_blade_strength()])
-
 func _run_boss_tier_test() -> void:
 	spawn_ring_boss(3)
 	for enemy_node in enemies.get_children():
 		if enemy_node is EmberEnemy and enemy_node.boss:
 			enemy_node.global_position = player.global_position + Vector2(220, -40)
 			print("BOSS_TIER_TEST=%d SCALE=%.2f SPRITE=%.2f HP=%.1f DMG=%.1f BULLET=%.1f" % [enemy_node.boss_tier, enemy_node.boss_scale, enemy_node.sprite.scale.x, enemy_node.max_hp, enemy_node.damage, enemy_node.damage * 0.55])
-
 func _run_bullet_hp_test() -> void:
 	var low := EmberProjectile.new()
 	low.setup(self, Vector2.RIGHT, 10.0, 200.0, false)
@@ -872,7 +968,6 @@ func _run_bullet_hp_test() -> void:
 	print("BULLET_HP_L1=%.1f BULLET_HP_L20=%.1f AFTER_HIT=%.1f" % [low.max_hp, high.max_hp, high.hp])
 	low.queue_free()
 	high.queue_free()
-
 func _run_bullet_cut_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	var bullet := EmberProjectile.new()
@@ -887,7 +982,6 @@ func _run_bullet_cut_test() -> void:
 	effects.add_child(sword)
 	await get_tree().create_timer(0.5).timeout
 	print("BULLET_CUT_LEFT=%d SWORD_ALIVE=%s" % [projectiles.get_child_count(), str(is_instance_valid(sword))])
-
 func _run_rival_collect_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	spawn_rival()
@@ -906,7 +1000,6 @@ func _run_rival_collect_test() -> void:
 		print("RIVAL_COLLECT_BLADES=%d->%d" % [before, rival.rival_blade_count])
 	else:
 		print("RIVAL_COLLECT_TEST=died")
-
 func _run_chest_stack_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	spawn_chest()
@@ -914,7 +1007,6 @@ func _run_chest_stack_test() -> void:
 		chest_node.global_position = player.global_position
 	await get_tree().create_timer(3.0).timeout
 	print("CHEST_STACK_OPENED=%d LEFT=%d BLADES=%d" % [chests_opened, chests.get_child_count(), player.orbit_count])
-
 func _run_chest_orbit_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	while player.orbit_count < 6:
@@ -924,7 +1016,6 @@ func _run_chest_orbit_test() -> void:
 		chest_node.global_position = player.global_position + Vector2(70, 0)
 	await get_tree().create_timer(2.0).timeout
 	print("CHEST_ORBIT_OPENED=%d LEFT=%d" % [chests_opened, chests.get_child_count()])
-
 func _run_rival_scale_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	spawn_rival()
@@ -932,13 +1023,11 @@ func _run_rival_scale_test() -> void:
 		if enemy_node is EmberEnemy and enemy_node.kind == "rival":
 			enemy_node.global_position = player.global_position + Vector2(200, -60)
 			print("RIVAL_SCALE_BLADES=%d RINGS=%d VOLLEY=%d INTERVAL=%.1f DIST=%.0f" % [enemy_node.rival_blade_count, enemy_node.rival_rings, enemy_node.rival_volley, enemy_node.rival_interval, distance_from_origin_meters()])
-
 func _run_projectile_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	spawn_player_projectile(player.global_position + Vector2(30, 0), Vector2.RIGHT, 10.0, 500.0, 0, false)
 	await get_tree().create_timer(0.4).timeout
 	print("PROJECTILE_TEST_ALIVE=%d" % projectiles.get_child_count())
-
 func _run_blade_talent_test() -> void:
 	player.apply_upgrade("blade_power")
 	player.apply_upgrade("blade_power")
@@ -946,7 +1035,6 @@ func _run_blade_talent_test() -> void:
 	player.apply_upgrade("blade_crit")
 	player.apply_upgrade("blade_crit")
 	print("BLADE_TALENT_DMG=%.2f CRIT=%.2f" % [player.orbit_damage_mult, player.crit_chance])
-
 func _run_enemy_level_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	var test_enemy := EmberEnemy.new()
@@ -957,7 +1045,6 @@ func _run_enemy_level_test() -> void:
 	await get_tree().create_timer(1.2).timeout
 	print("ENEMY_LEVEL_TEST=%d XP=%d DIST=%.0f" % [test_enemy.enemy_level, test_enemy.xp_value, distance_from_origin_meters()])
 	test_enemy.queue_free()
-
 func _run_chest_spirit_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	for enemy_node in enemies.get_children():
@@ -968,7 +1055,6 @@ func _run_chest_spirit_test() -> void:
 		chest_node.global_position = player.global_position + Vector2(220, 0)
 	await get_tree().create_timer(6.5).timeout
 	print("CHEST_SPIRIT_OPENED=%d LEFT=%d" % [chests_opened, chests.get_child_count()])
-
 func _run_cancel_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	while player.orbit_count < 2:
@@ -980,11 +1066,9 @@ func _run_cancel_test() -> void:
 	effects.add_child(sword)
 	await get_tree().create_timer(0.3).timeout
 	print("CANCEL_TEST_ALIVE=%s PICKUPS=%d" % [str(is_instance_valid(sword)), pickups.get_child_count()])
-
 func _run_distance_test() -> void:
 	await get_tree().create_timer(0.6).timeout
 	print("DIST_TEST_M=%.0f BOSSES=%d NEXT_RING=%d SCALE=%.2f" % [distance_from_origin_meters(), count_bosses(), next_boss_ring, distance_scale()])
-
 func _run_impact_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	player.apply_upgrade("impact")
@@ -1000,7 +1084,6 @@ func _run_impact_test() -> void:
 		print("IMPACT_TEST_MOVED=%.0f KNOCKBACK=%.0f" % [moved, player.blade_knockback])
 	else:
 		print("IMPACT_TEST_KILL=true KNOCKBACK=%.0f" % player.blade_knockback)
-
 func _run_rival_chest_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	while player.orbit_count < 6:
@@ -1023,7 +1106,6 @@ func _run_rival_chest_test() -> void:
 	print("CHEST_TEST_OPENED=%d LEFT=%d" % [chests_opened, chests.get_child_count()])
 	await get_tree().create_timer(1.5).timeout
 	print("TALENT_TEST_GRANTED=%d" % talents_granted)
-
 func _run_spirit_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	player.apply_upgrade("spirit_double")
@@ -1040,12 +1122,10 @@ func _run_spirit_test() -> void:
 		print("SPIRIT_TEST_DAMAGED=%s HP=%.0f/%.0f RINGS=%d" % [str(test_enemy.hp < start_hp), test_enemy.hp, start_hp, player.orbit_rings])
 	else:
 		print("SPIRIT_TEST_KILL=true RINGS=%d" % player.orbit_rings)
-
 func _run_hurt_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	player.take_damage(1.0, player.global_position + Vector2(60, 0))
 	print("HURT_TEST_FLASH=%s KNOCKBACK=%.0f" % [str(player.flash_time > 0.0), player.knockback.length()])
-
 func _run_boss_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	spawn_ring_boss(1)
@@ -1058,7 +1138,6 @@ func _run_boss_test() -> void:
 		boss_node.hp = 1.0
 	await get_tree().create_timer(2.2).timeout
 	print("BOSS_TEST_KILLS=%d SCALING=%.1f ALIVE=%d" % [bosses_killed, scaling, count_bosses()])
-
 func _run_orbit_test() -> void:
 	print("ORBIT_TEST_START")
 	await get_tree().create_timer(0.4).timeout
@@ -1073,13 +1152,11 @@ func _run_orbit_test() -> void:
 		print("ORBIT_TEST_DAMAGED=%s" % str(test_enemy.hp < test_enemy.max_hp))
 	else:
 		print("ORBIT_TEST_KILL=true")
-
 func _run_pickup_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	spawn_weapon_pickup_at(player.global_position + Vector2(18, 0))
 	await get_tree().create_timer(1.2).timeout
 	print("PICKUP_TEST_BLADES=%d" % player.orbit_count)
-
 func _notification(what: int) -> void:
 	if not is_instance_valid(rotate_audio):
 		return
@@ -1087,7 +1164,6 @@ func _notification(what: int) -> void:
 		rotate_audio.stream_paused = true
 	elif what == NOTIFICATION_UNPAUSED:
 		rotate_audio.stream_paused = false
-
 func _process(delta: float) -> void:
 	if ended:
 		return
@@ -1101,29 +1177,76 @@ func _process(delta: float) -> void:
 		elif not rotation_active and rotate_audio.volume_db <= -55.0 and rotate_audio.playing:
 			rotate_audio.stop()
 	elapsed += delta
+	if competitive_mode:
+		_update_competitive_zone(delta)
+		_update_stealth_grass()
+		competitive_win_timer -= delta
+		if competitive_win_timer <= 0.0:
+			competitive_win_timer = 1.0
+			_check_competitive_win()
+		competitive_focus_timer -= delta
+		if competitive_focus_timer <= 0.0:
+			competitive_focus_timer = 1.0
+			_update_competitive_focus()
 	orbit_gift_timer += delta
 	if orbit_gift_timer >= orbit_gift_interval:
 		orbit_gift_timer = 0.0
 		if is_instance_valid(player) and player.alive:
 			player.add_blade()
+		if competitive_mode:
+			for enemy_node in enemies.get_children():
+				if is_instance_valid(enemy_node) and enemy_node is EmberEnemy and enemy_node.kind == "rival":
+					enemy_node.add_rival_blade()
 	enemy_lod_timer -= delta
 	if enemy_lod_timer <= 0.0:
-		enemy_lod_timer = 0.35
+		enemy_lod_timer = 0.5
+		if competitive_mode:
+			competitive_rivals = competitive_rivals.filter(func(rival): return is_instance_valid(rival) and rival.hp > 0.0)
 		if is_instance_valid(player):
+			var low_fps := Engine.get_frames_per_second() < 30
+			var view_center := camera.get_screen_center_position() if is_instance_valid(camera) else player.global_position
+			var view_rect := Rect2(view_center - get_viewport_rect().size * 0.5, get_viewport_rect().size).grow(280.0)
 			for enemy_node in enemies.get_children():
 				if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
 					continue
 				var enemy := enemy_node as EmberEnemy
-				var lod_range := 2400.0 if enemy.boss else (2200.0 if enemy.kind == "rival" else 1600.0)
+				var lod_range := 1200.0
+				if enemy.boss:
+					lod_range = 1800.0
+				elif enemy.kind == "rival":
+					lod_range = 1500.0
+				if low_fps:
+					lod_range *= 0.72
+				if competitive_mode and enemy.kind == "rival":
+					lod_range = 1.0e12
+				enemy.set_visible(view_rect.has_point(enemy.global_position))
 				enemy.set_physics_process(enemy.global_position.distance_to(player.global_position) < lod_range)
+			for chest_node in chests.get_children():
+				if is_instance_valid(chest_node):
+					chest_node.set_visible(view_rect.has_point(chest_node.global_position))
+			for pickup_node in pickups.get_children():
+				if is_instance_valid(pickup_node):
+					pickup_node.set_visible(view_rect.has_point(pickup_node.global_position))
+			if competitive_mode:
+				for patch in wilderness_patches:
+					if is_instance_valid(patch):
+						patch.set_visible(view_rect.grow(1100.0).has_point(patch.global_position))
+				for grass in grass_patches:
+					if is_instance_valid(grass):
+						grass.set_visible(view_rect.grow(160.0).has_point(grass.global_position))
 	if dungeon_mode:
-		_update_dungeon(delta)
+		if not competitive_mode:
+			_update_dungeon(delta)
+			_update_portal(delta)
 		_clamp_dungeon_items()
-		_update_portal(delta)
-	wave = 1 + int(elapsed / 38.0) + wave_bonus
-	if wave != last_wave:
+	if dungeon_mode:
+		wave = run_level
 		last_wave = wave
-		hud.show_toast("第 %d 波 · 敌人增强" % wave, Color("#ff9a8a"))
+	else:
+		wave = 1 + int(elapsed / 38.0) + wave_bonus
+		if wave != last_wave:
+			last_wave = wave
+			hud.show_toast("第 %d 波 · 敌人增强" % wave, Color("#ff9a8a"))
 	camera.global_position = player.global_position
 	camera_shake = maxf(0.0, camera_shake - delta * 26.0)
 	if camera_shake > 0.01:
@@ -1144,8 +1267,8 @@ func _process(delta: float) -> void:
 			kind = "tank"
 		var elite_chance := 0.12 + level_id * 0.04 + minf(0.35, distance_m / 400.0)
 		spawn_enemy(kind, elapsed > 55 and rng.randf() < elite_chance)
-	if pickup_timer <= 0:
-		pickup_timer = rng.randf_range(2.8, 5.0)
+	if not dungeon_mode and pickup_timer <= 0:
+		pickup_timer = rng.randf_range(4.5, 7.5)
 		spawn_weapon_pickup_at(position_around_player(220.0, 620.0))
 	rival_timer -= delta
 	if not dungeon_mode and rival_timer <= 0.0:
@@ -1155,8 +1278,8 @@ func _process(delta: float) -> void:
 	if not dungeon_mode:
 		chest_timer -= delta * chest_rate_mult
 		if chest_timer <= 0.0:
-			chest_timer = rng.randf_range(11.0, 16.0)
-			if chests.get_child_count() < 4:
+			chest_timer = rng.randf_range(10.0, 15.0)
+			if chests.get_child_count() < 5:
 				spawn_chest()
 	var current_ring := int(distance_m / boss_ring_meters)
 	if not dungeon_mode and current_ring >= next_boss_ring and count_bosses() < max_bosses:
@@ -1179,31 +1302,28 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("restart") and ended:
 		restart_game()
 	update_hud()
-
 func region_pixels() -> float:
 	return region_meters * pixels_per_meter
-
 func distance_from_origin_meters() -> float:
 	if not is_instance_valid(player):
 		return 0.0
 	return player.global_position.distance_to(spawn_origin) / pixels_per_meter
-
 func count_bosses() -> int:
 	var total := 0
 	for enemy_node in enemies.get_children():
 		if is_instance_valid(enemy_node) and enemy_node is EmberEnemy and enemy_node.boss:
 			total += 1
 	return total
-
 func shake_camera(amount: float) -> void:
+	if competitive_mode:
+		amount = minf(amount * 0.12, 0.18)
 	camera_shake = maxf(camera_shake, amount)
-
 func spawn_ring_boss(ring_index: int, offscreen := false) -> EmberEnemy:
 	if ended:
 		return null
 	var boss := EmberEnemy.new()
 	var ring_scale := 1.0 + float(ring_index - 1) * 0.55
-	boss.setup(self, player, "boss", scaling * (1.0 + elapsed / 600.0) * ring_scale, false, true, scaling * ring_scale, ring_index)
+	boss.setup(self, player, "boss", scaling * ring_scale, false, true, scaling * ring_scale, ring_index)
 	boss.rival_blade_cap = 180
 	var boss_blade_total := 10 * int(pow(2.0, float(bosses_killed)))
 	if dungeon_mode:
@@ -1218,43 +1338,301 @@ func spawn_ring_boss(ring_index: int, offscreen := false) -> EmberEnemy:
 	boss.defeated.connect(_on_enemy_defeated)
 	enemies.add_child(boss)
 	if not dungeon_mode:
-		hud.show_toast("第 %d 区领主降临" % ring_index, Color("#ff9a62"))
+		hud.show_toast("第 %d 环 · BOSS 降临" % ring_index, Color("#ff9a62"))
 	shake_camera(4.0)
 	return boss
-
 func position_around_player(min_distance: float, max_distance: float) -> Vector2:
 	var angle := rng.randf_range(0.0, TAU)
 	var distance := rng.randf_range(min_distance, max_distance)
 	return player.global_position + Vector2.RIGHT.rotated(angle) * distance
-
 func distance_scale() -> float:
 	return 1.0 + distance_from_origin_meters() * distance_power_per_100m / 100.0
-
 func magnet_radius() -> float:
 	var bonus_m := 0.0
 	if is_instance_valid(player):
 		bonus_m = player.magnet_bonus_m
 	return 150.0 + bonus_m * pixels_per_meter
-
 func enemy_pickup_radius() -> float:
 	return maxf(70.0, magnet_radius() * 0.55)
-
 func spawn_enemy(kind: String, elite := false, boss := false, spawn_pos := Vector2.INF) -> void:
 	if ended:
 		return
-	var dist_scale := distance_scale()
+	var dist_scale := 1.0 if dungeon_mode else distance_scale()
 	var enemy := EmberEnemy.new()
-	enemy.setup(self, player, kind, scaling * (1.0 + elapsed / 600.0) * dist_scale, elite, boss, scaling * dist_scale)
+	enemy.setup(self, player, kind, scaling * dist_scale, elite, boss, scaling * dist_scale)
 	var spawn_point: Vector2 = spawn_pos if spawn_pos != Vector2.INF else (position_around_player(460.0, 620.0) if boss else position_around_player(900.0, 1150.0))
 	if dungeon_mode and is_instance_valid(dungeon_mask):
 		spawn_point = dungeon_mask.constrain_position(spawn_point, 20.0)
 	enemy.global_position = spawn_point
 	enemy.defeated.connect(_on_enemy_defeated)
 	enemies.add_child(enemy)
-
+	if competitive_mode and spawn_point.distance_to(player.global_position) > 1200.0:
+		enemy.set_physics_process(false)
+func _update_stealth_grass() -> void:
+	if not is_instance_valid(player):
+		return
+	var hidden := false
+	for grass in grass_patches:
+		if is_instance_valid(grass) and grass.contains(player.global_position):
+			hidden = true
+			break
+	player.in_grass = hidden
+	player.modulate.a = 0.55 if hidden else 1.0
+func _apply_competitive_palette() -> void:
+	if not is_instance_valid(world):
+		return
+	var shader := Shader.new()
+	shader.code = """
+shader_type canvas_item;
+varying vec2 world_pos;
+void vertex() {
+	world_pos = VERTEX;
+}
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+	float l = clamp(dot(tex.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 0.76);
+	float wave_a = sin(world_pos.x * 0.0011 + sin(world_pos.y * 0.0008) * 1.7);
+	float wave_b = sin(world_pos.y * 0.0014 + sin(world_pos.x * 0.0006) * 2.1);
+	float wave_c = sin((world_pos.x + world_pos.y) * 0.0007);
+	float moss_mix = smoothstep(-0.9, 0.9, wave_a + wave_b * 0.7);
+	float dust_mix = smoothstep(0.0, 1.0, wave_b + wave_c * 0.7);
+	float cool_mix = smoothstep(-0.2, 1.0, wave_c - wave_a * 0.45);
+	vec3 gray = vec3(l * 0.88);
+	vec3 moss = vec3(l * 0.56, l * 0.76, l * 0.60);
+	vec3 dust = vec3(l * 0.98, l * 0.84, l * 0.62);
+	vec3 cool = vec3(l * 0.66, l * 0.74, l * 0.82);
+	vec3 tinted = mix(gray, moss, moss_mix * 0.78);
+	tinted = mix(tinted, dust, dust_mix * 0.72);
+	tinted = mix(tinted, cool, cool_mix * 0.55);
+	tinted *= 0.84 + 0.22 * smoothstep(-1.0, 1.0, wave_a * wave_b);
+	COLOR = vec4(mix(vec3(l * 0.82), tinted, 0.82), tex.a);
+}
+"""
+	var palette := ShaderMaterial.new()
+	palette.shader = shader
+	world.material = palette
+func _update_competitive_zone(delta: float) -> void:
+	if not competitive_mode:
+		return
+	if not competitive_zone_started:
+		competitive_countdown = maxf(0.0, competitive_countdown - delta)
+		if competitive_countdown > 0.0:
+			return
+		competitive_zone_started = true
+		competitive_zone_timer = 0.0
+		hud.show_toast("毒圈开始收缩", Color("#ff6a58"))
+	competitive_zone_timer += delta
+	if competitive_zone_timer >= 12.0:
+		competitive_zone_timer = 0.0
+		competitive_zone_radius = maxf(260.0, competitive_zone_radius * 0.78)
+		competitive_zone_damage += 2.0
+		competitive_zone_shrinks += 1
+		hud.show_toast("毒圈收缩 · 圈外伤害提升", Color("#ff6a58"))
+	competitive_zone_tick -= delta
+	if competitive_zone_tick <= 0.0:
+		competitive_zone_tick = 0.8
+		if is_instance_valid(player) and player.alive:
+			if player.global_position.distance_to(spawn_origin) > competitive_zone_radius:
+				if player.invulnerable <= 0.0:
+					player.take_damage(competitive_zone_damage, Vector2.INF)
+					spawn_burst(player.global_position, Color("#65e36f"), 18)
+					spawn_damage_number(player.global_position + Vector2(0, -20), competitive_zone_damage, false)
+		for enemy_node in enemies.get_children():
+			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+				continue
+			var rival := enemy_node as EmberEnemy
+			if rival.kind != "rival" or rival.hp <= 0.0:
+				continue
+			if rival.global_position.distance_to(spawn_origin) > competitive_zone_radius:
+				rival.take_damage(competitive_zone_damage, false)
+func _random_safe_zone_point() -> Vector2:
+	var angle := rng.randf_range(0.0, TAU)
+	var distance := sqrt(rng.randf()) * 86.0 * pixels_per_meter
+	return spawn_origin + Vector2.RIGHT.rotated(angle) * distance
+func _random_competitive_point() -> Vector2:
+	if competitive_mode:
+		var half := 100.0 * pixels_per_meter
+		return spawn_origin + Vector2(rng.randf_range(-half * 0.92, half * 0.92), rng.randf_range(-half * 0.92, half * 0.92))
+	var total := _path_length()
+	var point := _path_point_at(rng.randf_range(0.0, total))
+	var ahead := _path_point_at(minf(total, point.distance_to(dungeon_path[0]) + 12.0))
+	var side := (ahead - point).normalized().orthogonal()
+	point += side * rng.randf_range(-dungeon_corridor_half_width * 0.65, dungeon_corridor_half_width * 0.65)
+	if is_instance_valid(dungeon_mask):
+		point = dungeon_mask.constrain_position(point, 24.0)
+	return point
+func _transfer_rival_talents(dead_rival: EmberEnemy) -> bool:
+	if dead_rival.rival_talents.is_empty():
+		return false
+	var recipient: Node2D = dead_rival.last_attacker
+	if not is_instance_valid(recipient) or recipient == dead_rival:
+		recipient = null
+	if not is_instance_valid(recipient):
+		var best_distance := 1.0e20
+		if is_instance_valid(player) and player.alive:
+			best_distance = player.global_position.distance_squared_to(dead_rival.global_position)
+			recipient = player
+		for enemy_node in enemies.get_children():
+			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+				continue
+			var rival := enemy_node as EmberEnemy
+			if rival == dead_rival or rival.kind != "rival" or rival.hp <= 0.0:
+				continue
+			var distance: float = rival.global_position.distance_squared_to(dead_rival.global_position)
+			if distance < best_distance:
+				best_distance = distance
+				recipient = rival
+	if recipient is EmberPlayer:
+		_grant_player_competitive_talents(dead_rival.rival_talents)
+	elif recipient is EmberEnemy:
+		(recipient as EmberEnemy).inherit_rival_talents(dead_rival.rival_talents)
+	else:
+		return false
+	return true
+func _grant_player_competitive_talents(talents: Array) -> void:
+	for talent in talents:
+		var talent_id := str(talent)
+		if not hud.upgrade_data.has(talent_id):
+			continue
+		player.apply_upgrade(talent_id)
+		talents_granted += 1
+	if not talents.is_empty():
+		hud.show_toast("夺取剑士天赋 ×%d" % talents.size(), Color("#ffd478"))
+		spawn_burst(player.global_position, Color("#ffd478"), 24)
+		update_hud()
+func _update_competitive_focus() -> void:
+	var best_id := 0
+	var best_score := 0.0
+	var second_score := 0.0
+	var total_score := 0.0
+	var count := 0
+	if is_instance_valid(player) and player.alive and not player.in_grass:
+		var player_score := player.orbit_count + run_upgrades.size() * 7.0
+		best_id = player.get_instance_id()
+		best_score = player_score
+		second_score = 0.0
+		total_score = player_score
+		count = 1
+	for enemy_node in competitive_rivals:
+		if not is_instance_valid(enemy_node) or enemy_node.hp <= 0.0:
+			continue
+		var rival := enemy_node as EmberEnemy
+		var score := rival.rival_blade_count + rival.rival_talents.size() * 7.0
+		total_score += score
+		count += 1
+		if score > best_score:
+			second_score = best_score
+			best_score = score
+			best_id = rival.get_instance_id()
+		elif score > second_score:
+			second_score = score
+	var average := total_score / float(maxi(1, count))
+	var leader_clear := best_score >= 24.0 and (best_score >= second_score * 1.30 or best_score >= average * 1.45)
+	competitive_focus_id = best_id if leader_clear else 0
+func get_competitive_focus(requester: Node) -> Node2D:
+	if competitive_focus_id == 0 or not is_instance_valid(requester):
+		return null
+	if requester.get_instance_id() == competitive_focus_id:
+		return null
+	var focus := instance_from_id(competitive_focus_id) as Node2D
+	if not is_instance_valid(focus):
+		return null
+	if focus is EmberPlayer and (focus as EmberPlayer).alive:
+		return focus
+	if focus is EmberEnemy and (focus as EmberEnemy).hp > 0.0:
+		return focus
+	return null
+func _check_competitive_win() -> void:
+	if not competitive_mode or ended:
+		return
+	if count_rivals() <= 0:
+		ended = true
+		_bank_run(1.0)
+		hud.show_toast("竞技胜利 · 所有剑士已被击败", Color("#ffd478"))
+		hud.show_end(true, elapsed, kills, run_upgrades.size(), _competitive_loot_summary())
+func _competitive_loot_summary() -> String:
+	var parts: Array[String] = []
+	if run_gold > 0:
+		parts.append("金币 %d" % run_gold)
+	for key in ["玄铁", "灵石", "妖丹"]:
+		var amount := int(run_materials.get(key, 0))
+		if amount > 0:
+			parts.append("%s %d" % [key, amount])
+	return "、".join(parts) if not parts.is_empty() else "无"
+func _spawn_competitive_rival(pos: Vector2) -> void:
+	var rival := EmberEnemy.new()
+	rival.setup(self, player, "rival", 2.0, false, false, 2.0)
+	rival.rival_blade_cap = 80
+	rival.rival_blade_count = 5
+	rival.max_hp = 100.0
+	rival.hp = 100.0
+	rival.global_position = pos
+	rival.defeated.connect(_on_enemy_defeated)
+	enemies.add_child(rival)
+	competitive_rivals.append(rival)
+	if pos.distance_to(player.global_position) > 1600.0:
+		rival.set_physics_process(false)
+func _setup_competitive_mode() -> void:
+	competitive_zone_radius = 100.0 * pixels_per_meter
+	competitive_zone_timer = 0.0
+	competitive_zone_tick = 0.0
+	competitive_zone_damage = 2.0
+	competitive_zone_started = false
+	competitive_countdown = 10.0
+	competitive_zone_shrinks = 0
+	player.max_hp = 100.0
+	player.hp = 100.0
+	while player.orbit_count < 5:
+		player.add_blade()
+	while player.orbit_count > 5:
+		player.remove_blades(1)
+	for i in 400:
+		var kind := "chaser"
+		if i % 5 == 0:
+			kind = "shooter"
+		elif i % 9 == 0:
+			kind = "tank"
+		spawn_enemy(kind, i % 17 == 0, false, _random_competitive_point())
+	for i in 49:
+		_spawn_competitive_rival(_random_safe_zone_point())
+	for i in 60:
+		var chest_pos := _random_competitive_point()
+		for attempt in 24:
+			var too_close := false
+			for chest_node in chests.get_children():
+				if is_instance_valid(chest_node) and chest_node.global_position.distance_to(chest_pos) < 620.0:
+					too_close = true
+					break
+			if not too_close:
+				break
+			chest_pos = _random_competitive_point()
+		spawn_chest(chest_pos, false)
+	grass_patches.clear()
+	var wilderness_colors := [Color("#4f6d43"), Color("#8a6f45"), Color("#566774"), Color("#6d6b5c"), Color("#45665a")]
+	wilderness_patches.clear()
+	for i in 36:
+		var patch := WildernessPatchScript.new()
+		patch.setup(_random_competitive_point(), wilderness_colors[i % wilderness_colors.size()], rng.randf_range(620.0, 1250.0))
+		world.add_child(patch)
+		wilderness_patches.append(patch)
+	for i in 34:
+		var grass := StealthGrassScript.new()
+		grass.setup(_random_competitive_point(), rng.randf_range(76.0, 126.0))
+		world.add_child(grass)
+		grass_patches.append(grass)
+	for offset in [Vector2(-180, 110), Vector2(230, -160), Vector2(120, 250)]:
+		var grass := StealthGrassScript.new()
+		grass.setup(player.global_position + offset, rng.randf_range(86.0, 120.0))
+		world.add_child(grass)
+		grass_patches.append(grass)
+	competitive_zone_node = ZoneRingScript.new()
+	competitive_zone_node.setup(self)
+	add_child(competitive_zone_node)
+	call_deferred("_offer_starting_talent")
+	hud.show_toast("竞技模式 · 10 秒后开始缩圈 · 击败全部 49 名剑士", Color("#ffcf7a"))
 func _spawn_dungeon_population() -> void:
 	var total := _path_length()
-	var mob_count := mini(260, (150 if dungeon_is_big else 95) + (run_tier - 1) * 15)
+	var mob_count := mini(260, (75 + (run_tier - 1) * 8) if dungeon_is_big else (70 + (run_tier - 1) * 15))
 	for i in mob_count:
 		var u := float(i) / float(maxi(1, mob_count - 1))
 		var t := 0.08 + 0.90 * (1.0 - pow(1.0 - u, 1.45))
@@ -1268,7 +1646,7 @@ func _spawn_dungeon_population() -> void:
 		elif i % 7 == 0:
 			kind = "tank"
 		spawn_enemy(kind, i % 10 == 0, false, pos)
-	var chest_total := 9 if dungeon_is_big else 4
+	var chest_total := 12 if dungeon_is_big else 6
 	for i in chest_total + extra_chests:
 		var t := 0.12 + 0.76 * float(i) / float(maxi(1, chest_total - 1))
 		var chest_pos := _path_point_at(total * t)
@@ -1276,14 +1654,12 @@ func _spawn_dungeon_population() -> void:
 		var chest_side := (ahead - chest_pos).normalized().orthogonal()
 		chest_pos += chest_side * (dungeon_corridor_half_width * 0.55 if i % 2 == 0 else -dungeon_corridor_half_width * 0.55)
 		spawn_chest(chest_pos, false)
-
 func count_rivals() -> int:
 	var total := 0
 	for enemy_node in enemies.get_children():
-		if is_instance_valid(enemy_node) and enemy_node is EmberEnemy and enemy_node.kind == "rival":
+		if is_instance_valid(enemy_node) and enemy_node is EmberEnemy and enemy_node.kind == "rival" and enemy_node.hp > 0.0:
 			total += 1
 	return total
-
 func _nerf_stage1_guardian(enemy: EmberEnemy, is_boss: bool) -> void:
 	if not dungeon_mode or run_level != 1 or not is_instance_valid(enemy):
 		return
@@ -1292,12 +1668,12 @@ func _nerf_stage1_guardian(enemy: EmberEnemy, is_boss: bool) -> void:
 		enemy.rival_blade_strengths[i] *= 0.6667
 	if is_boss:
 		enemy.rival_interval *= 1.6
-
 func spawn_rival(spawn_pos := Vector2.INF, announce := true) -> void:
 	if ended:
 		return
+	var rival_scale := scaling if dungeon_mode else distance_scale()
 	var rival := EmberEnemy.new()
-	rival.setup(self, player, "rival", (1.0 + elapsed / 900.0) * distance_scale(), false, false, scaling * distance_scale())
+	rival.setup(self, player, "rival", rival_scale, false, false, rival_scale)
 	rival.rival_blade_cap = player.max_potential_blades()
 	var rival_blade_total := 10 * int(pow(2.0, float(bosses_killed)))
 	if dungeon_mode and run_level == 1:
@@ -1315,7 +1691,6 @@ func spawn_rival(spawn_pos := Vector2.INF, announce := true) -> void:
 	_nerf_stage1_guardian(rival, false)
 	if announce:
 		hud.show_toast("游荡剑士出现 · 小心飞剑被夺", Color("#ff9a8a"))
-
 func spawn_chest(spawn_pos := Vector2.INF, announce := true) -> void:
 	if ended:
 		return
@@ -1327,24 +1702,46 @@ func spawn_chest(spawn_pos := Vector2.INF, announce := true) -> void:
 	chests.add_child(chest)
 	if announce:
 		hud.show_toast("发现余烬宝箱 · 用飞剑击破", Color("#ffd478"))
-
-func cast_hostile_spirit_sword(origin: Vector2, amount: float, angle_offset := 0.0) -> void:
+func hostile_sword_targets(pos: Vector2, owner_id: int, max_range: float) -> Array[Node2D]:
+	var targets: Array[Node2D] = []
+	var max_squared := max_range * max_range
+	if is_instance_valid(player) and player.alive and player.get_instance_id() != owner_id:
+		if pos.distance_squared_to(player.global_position) <= max_squared:
+			targets.append(player)
+	for enemy_node in enemies.get_children():
+		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+			continue
+		var rival := enemy_node as EmberEnemy
+		if rival.get_instance_id() == owner_id or rival.kind != "rival" or rival.hp <= 0.0:
+			continue
+		if pos.distance_squared_to(rival.global_position) <= max_squared:
+			targets.append(rival)
+	targets.sort_custom(func(a: Node2D, b: Node2D) -> bool:
+		return pos.distance_squared_to(a.global_position) < pos.distance_squared_to(b.global_position)
+	)
+	return targets
+func nearest_hostile_sword_target(pos: Vector2, owner_id: int, max_range: float) -> Node2D:
+	var targets: Array[Node2D] = hostile_sword_targets(pos, owner_id, max_range)
+	return targets[0] if not targets.is_empty() else null
+func cast_hostile_spirit_sword(origin: Vector2, amount: float, angle_offset := 0.0, owner: Node = null, forced_target: Node2D = null) -> void:
 	if ended:
 		return
-	var direction := (player.global_position - origin).normalized().rotated(angle_offset)
+	var owner_id := owner.get_instance_id() if is_instance_valid(owner) else 0
+	var hostile_target: Node2D = forced_target if is_instance_valid(forced_target) else (player if owner_id == 0 else nearest_hostile_sword_target(origin, owner_id, 2200.0))
+	var direction := ((hostile_target.global_position if is_instance_valid(hostile_target) else player.global_position) - origin).normalized().rotated(angle_offset)
 	var sword := SpiritSwordScript.new()
-	sword.setup(self, direction, amount, Color("#ff7a6a"), true)
+	sword.setup(self, direction, amount, Color("#ff7a6a"), true, 1.0, 2200.0)
+	sword.hostile_owner_id = owner_id
+	sword.preferred_target = hostile_target
+	sword.fixed_target = hostile_target
 	sword.global_position = origin + direction * 26.0
 	effects.add_child(sword)
-
 func on_rival_contact() -> void:
 	scatter_player_blades(1)
 	shake_camera(3.0)
-
 func on_rival_sword_hit_player() -> void:
 	scatter_player_blades(2)
 	shake_camera(3.5)
-
 func scatter_player_blades(amount: int) -> void:
 	if not is_instance_valid(player) or player.orbit_count <= 0:
 		return
@@ -1355,9 +1752,8 @@ func scatter_player_blades(amount: int) -> void:
 	for i in lost:
 		var offset := _drop_scatter(560.0, 980.0)
 		spawn_weapon_pickup_at(player.global_position + offset, 2.0, offset.normalized() * 520.0)
-	hud.show_toast("飞剑散落！", Color("#9fe8ff"))
+	hud.show_toast("飞剑散落", Color("#9fe8ff"))
 	spawn_burst(player.global_position, Color("#9fe8ff"), 18)
-
 func grant_random_talent() -> void:
 	var pool := available_upgrades()
 	if pool.is_empty():
@@ -1369,15 +1765,17 @@ func grant_random_talent() -> void:
 	hud.show_toast("获得天赋：" + str(data["name"]), Color("#ffd478"))
 	spawn_burst(player.global_position, Color("#ffd478"), 26)
 	update_hud()
-
 func open_chest(pos: Vector2) -> void:
 	chests_opened += 1
-	var sword_drops := rng.randi_range(1, 5)
+	var sword_drops := rng.randi_range(2, 3)
 	for i in sword_drops:
 		var offset := Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU)) * rng.randf_range(30.0, 90.0)
 		spawn_weapon_pickup_at(pos + offset)
-	if rng.randf() < 0.05:
+	if rng.randf() < (0.35 if competitive_mode else 0.05):
 		_spawn_talent_orb(pos + Vector2(0, -10))
+	for i in 1:
+		var potion_offset := Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU)) * rng.randf_range(26.0, 58.0)
+		_spawn_health_potion(pos + potion_offset)
 	if dungeon_mode:
 		var chest_gold := int(float(rng.randi_range(5, 16)) * gold_gain_mult)
 		spawn_loot_drop(pos, "金币", chest_gold)
@@ -1388,8 +1786,7 @@ func open_chest(pos: Vector2) -> void:
 			spawn_loot_drop(pos, "灵石", 1)
 	shake_camera(5.0)
 	spawn_burst(pos, Color("#ffd478"), 40)
-	hud.show_toast("宝箱开启！", Color("#ffd478"))
-
+	hud.show_toast("宝箱开启", Color("#ffd478"))
 func _clamp_dungeon_items() -> void:
 	if not is_instance_valid(dungeon_mask):
 		return
@@ -1407,7 +1804,6 @@ func _clamp_dungeon_items() -> void:
 	for chest_node in chests.get_children():
 		if is_instance_valid(chest_node) and chest_node is TreasureChest:
 			chest_node.global_position = dungeon_mask.constrain_position(chest_node.global_position, 42.0)
-
 func despawn_far_enemies() -> void:
 	if dungeon_mode:
 		return
@@ -1431,24 +1827,20 @@ func despawn_far_enemies() -> void:
 			continue
 		if chest_node.global_position.distance_to(player.global_position) > 2600.0:
 			chest_node.queue_free()
-
 func _drop_scatter(min_distance: float, max_distance: float) -> Vector2:
 	var t := pow(rng.randf(), 0.85)
 	var distance := lerpf(min_distance, max_distance, t)
 	return Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU)) * distance
-
 func _drop_broken_blade(pos: Vector2, toss: Vector2, delay := 0.4) -> void:
 	if rng.randf() < 0.5:
 		spawn_weapon_pickup_at(pos, delay, toss)
 		spawn_burst(pos, Color("#ffd478"), 7)
 	else:
 		spawn_burst(pos, Color("#8da8aa"), 6)
-
 func _clamp_dungeon_item(pos: Vector2, radius: float) -> Vector2:
 	if dungeon_mode and is_instance_valid(dungeon_mask):
 		return dungeon_mask.constrain_position(pos, radius)
 	return pos
-
 func spawn_weapon_pickup_at(pos: Vector2, delay := 0.0, toss := Vector2.ZERO) -> void:
 	var tint := Color("#ffd478")
 	if level_id == 1:
@@ -1459,19 +1851,52 @@ func spawn_weapon_pickup_at(pos: Vector2, delay := 0.0, toss := Vector2.ZERO) ->
 	pickup.setup(self, player, tint, delay, toss)
 	pickup.global_position = _clamp_dungeon_item(pos, 30.0)
 	pickups.add_child(pickup)
-
+func _spawn_health_potion(pos: Vector2) -> void:
+	var potion := HealthPotionScript.new()
+	potion.setup(self, player)
+	potion.global_position = _clamp_dungeon_item(pos, 24.0)
+	pickups.add_child(potion)
 func _spawn_talent_orb(pos: Vector2) -> void:
 	var orb := TalentOrbScript.new()
 	orb.setup(self, player)
 	orb.global_position = _clamp_dungeon_item(pos, 28.0)
 	pickups.add_child(orb)
-
 func spawn_orbit_weapon_pickup(pos: Vector2, id: String) -> void:
 	var orb := OrbitWeaponPickupScript.new()
 	orb.setup(self, player, id)
 	orb.global_position = _clamp_dungeon_item(pos, 32.0)
 	pickups.add_child(orb)
-
+func nearest_competitive_chest(pos: Vector2) -> Node2D:
+	var best: Node2D = null
+	var best_distance := 1200.0 * 1200.0
+	for chest_node in chests.get_children():
+		if not is_instance_valid(chest_node):
+			continue
+		if competitive_mode and competitive_zone_started and chest_node.global_position.distance_to(spawn_origin) > competitive_zone_radius - 60.0:
+			continue
+		var distance: float = chest_node.global_position.distance_squared_to(pos)
+		if distance < best_distance:
+			best_distance = distance
+			best = chest_node
+	return best
+func nearest_rival_pickup(pos: Vector2) -> Node2D:
+	var best: Node2D = null
+	var best_distance := 1.0e20
+	for pickup_node in pickups.get_children():
+		if not is_instance_valid(pickup_node):
+			continue
+		if competitive_mode and competitive_zone_started and pickup_node.global_position.distance_to(spawn_origin) > competitive_zone_radius - 50.0:
+			continue
+		if pickup_node is WeaponPickup:
+			if pickup_node.is_protected():
+				continue
+		elif not pickup_node is TalentOrb:
+			continue
+		var distance: float = pickup_node.global_position.distance_squared_to(pos)
+		if distance < best_distance:
+			best_distance = distance
+			best = pickup_node
+	return best
 func nearest_weapon_pickup(pos: Vector2) -> Node2D:
 	var best: Node2D = null
 	var best_distance := 1.0e20
@@ -1486,7 +1911,6 @@ func nearest_weapon_pickup(pos: Vector2) -> Node2D:
 			best_distance = distance
 			best = pickup
 	return best
-
 func nearest_rival_for_bar() -> EmberEnemy:
 	var best: EmberEnemy = null
 	var best_distance := 1.0e20
@@ -1505,7 +1929,6 @@ func nearest_rival_for_bar() -> EmberEnemy:
 			best_distance = distance
 			best = enemy
 	return best
-
 func nearest_chest(pos: Vector2) -> TreasureChest:
 	var best: TreasureChest = null
 	var best_distance := 1.0e20
@@ -1518,13 +1941,37 @@ func nearest_chest(pos: Vector2) -> TreasureChest:
 			best_distance = distance
 			best = chest
 	return best
-
-func nearest_sword_target(pos: Vector2) -> Node2D:
+func nearest_sword_target(pos: Vector2, max_distance := 800.0) -> Node2D:
 	var chest := nearest_chest(pos)
-	if is_instance_valid(chest) and chest.global_position.distance_to(pos) < 440.0:
+	if is_instance_valid(chest) and chest.global_position.distance_to(pos) < minf(440.0, max_distance):
 		return chest
-	return nearest_enemy(pos)
-
+	var best: EmberEnemy = null
+	var best_distance := max_distance * max_distance
+	for enemy_node in enemies.get_children():
+		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+			continue
+		var enemy := enemy_node as EmberEnemy
+		if enemy.hp <= 0.0:
+			continue
+		var distance: float = enemy.global_position.distance_squared_to(pos)
+		if distance < best_distance:
+			best_distance = distance
+			best = enemy
+	return best
+func nearest_enemy_in_range(pos: Vector2, max_distance: float) -> EmberEnemy:
+	var best: EmberEnemy = null
+	var best_distance := max_distance * max_distance
+	for enemy_node in enemies.get_children():
+		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+			continue
+		var enemy := enemy_node as EmberEnemy
+		if enemy.hp <= 0.0:
+			continue
+		var distance: float = enemy.global_position.distance_squared_to(pos)
+		if distance < best_distance:
+			best_distance = distance
+			best = enemy
+	return best
 func nearest_enemy(pos: Vector2) -> EmberEnemy:
 	var best: EmberEnemy = null
 	var best_distance := 1.0e20
@@ -1539,27 +1986,83 @@ func nearest_enemy(pos: Vector2) -> EmberEnemy:
 			best_distance = distance
 			best = enemy
 	return best
-
+func cast_rune_spell(origin: Vector2, dir: Vector2, poison_mode: bool, range_ratio := 1.0) -> void:
+	if not is_instance_valid(player) or ended:
+		return
+	range_ratio = clampf(range_ratio, 0.15, 1.0)
+	if poison_mode:
+		var target := player.get_global_mouse_position()
+		var offset := target - origin
+		var max_place := 480.0 * range_ratio
+		if offset.length() > max_place:
+			offset = offset.normalized() * max_place
+		var cloud := PoisonCloudScript.new()
+		cloud.setup(self, origin + offset, 5.0)
+		effects.add_child(cloud)
+		spawn_burst(origin + offset, Color("#68e878"), 14)
+	else:
+		var orb := RuneOrbScript.new()
+		orb.setup(self, dir, 42.0 * player.damage_multiplier * player.level_damage_mult)
+		orb.max_distance = 960.0 * range_ratio
+		orb.global_position = origin + dir * 30.0
+		effects.add_child(orb)
+	shake_camera(0.8)
+func spirit_targets_in_range(pos: Vector2, max_distance: float) -> Array[EmberEnemy]:
+	var targets: Array[EmberEnemy] = []
+	for enemy_node in enemies.get_children():
+		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+			continue
+		var enemy := enemy_node as EmberEnemy
+		if enemy.hp <= 0.0:
+			continue
+		if enemy.global_position.distance_to(pos) <= max_distance:
+			targets.append(enemy)
+	targets.sort_custom(func(a: EmberEnemy, b: EmberEnemy):
+		return a.global_position.distance_squared_to(pos) < b.global_position.distance_squared_to(pos)
+	)
+	return targets
 func cast_spirit_swords(count: int, amount: float) -> void:
 	if not is_instance_valid(player) or ended:
 		return
+	var targets := spirit_targets_in_range(player.global_position, spirit_sword_range)
+	for i in count:
+		var preferred: EmberEnemy = null
+		if not targets.is_empty():
+			preferred = targets[i % targets.size()]
+		spirit_launch_queue.append({"amount": amount, "target": preferred})
+	if not spirit_launch_running:
+		_drain_spirit_sword_queue()
+func _drain_spirit_sword_queue() -> void:
+	spirit_launch_running = true
+	while not spirit_launch_queue.is_empty() and not ended and is_instance_valid(player):
+		var entry: Dictionary = spirit_launch_queue.pop_front()
+		var pending_target = entry.get("target")
+		var preferred_target: Node2D = null
+		if pending_target != null and is_instance_valid(pending_target):
+			preferred_target = pending_target as Node2D
+		_launch_spirit_sword(float(entry.get("amount", 0.0)), preferred_target)
+		await get_tree().create_timer(0.065).timeout
+	spirit_launch_running = false
+func _launch_spirit_sword(amount: float, preferred_target: Node2D = null) -> void:
+	if not is_instance_valid(player) or ended:
+		return
 	var origin := player.global_position
+	var target: Node2D = preferred_target
+	if not is_instance_valid(target) or (target is EmberEnemy and (target as EmberEnemy).hp <= 0.0):
+		target = nearest_enemy_in_range(origin, spirit_sword_range)
 	var base_dir := player.aim_dir
-	var target := nearest_enemy(origin)
 	if is_instance_valid(target):
 		base_dir = (target.global_position - origin).normalized()
-	var tint := Color("#9fe8ff") if level_id != 2 else Color("#ffc27a")
-	if is_instance_valid(state):
-		tint = state.weapon_color()
-	for i in count:
-		var offset_angle := (i - (count - 1) * 0.5) * 0.22
-		var launch_dir := base_dir.rotated(offset_angle)
-		var sword := SpiritSwordScript.new()
-		sword.setup(self, launch_dir, amount, tint, false, player.spirit_size_mult)
-		sword.global_position = origin + launch_dir * 28.0
-		effects.add_child(sword)
-	shake_camera(1.0)
-
+	var launch_dir := base_dir.rotated(rng.randf_range(-0.10, 0.10))
+	var tint := Color.WHITE
+	if level_id == 2:
+		tint = Color("#ffc27a")
+	var sword := SpiritSwordScript.new()
+	sword.setup(self, launch_dir, amount, tint, false, player.spirit_size_mult, spirit_sword_range, player.blade_texture, player.blade_rotation_offset)
+	sword.preferred_target = target
+	sword.global_position = origin + launch_dir * 28.0
+	effects.add_child(sword)
+	shake_camera(0.55)
 func process_orbitals(_delta: float) -> void:
 	if not is_instance_valid(player) or player.orbit_count <= 0:
 		return
@@ -1573,7 +2076,7 @@ func process_orbitals(_delta: float) -> void:
 		var near_enemy := enemy_node as EmberEnemy
 		if near_enemy.global_position.distance_squared_to(player.global_position) <= broad_radius * broad_radius:
 			nearby_enemies.append(near_enemy)
-	for i in player.orbit_count:
+	for i in range(player.orbit_count - 1, -1, -1):
 		var blade_pos := player.blade_position(i)
 		for enemy_node in nearby_enemies:
 			if not is_instance_valid(enemy_node):
@@ -1585,17 +2088,27 @@ func process_orbitals(_delta: float) -> void:
 			if now < int(blade_cooldowns.get(key, 0)):
 				continue
 			blade_cooldowns[key] = now + 350
+			var fire_marked := player.weapon_fire and enemy_node.fire_mark_time > 0.0
 			var crit_bonus := player.hunter_crit_bonus if enemy_node.marked_time > 0.0 else 0.0
+			if fire_marked:
+				crit_bonus += player.fire_mark_crit_bonus
 			var crit := rng.randf() < minf(0.9, player.crit_chance + crit_bonus)
 			var orbit_hit_damage := blade_damage * player.damage_multiplier * player.orbit_damage_mult * player.level_damage_mult
 			if crit:
 				orbit_hit_damage *= player.crit_damage_mult
+			if fire_marked:
+				orbit_hit_damage *= 1.0 + player.fire_mark_damage_bonus
+			if player.rune_mark_enabled and enemy_node.rune_mark_time > 0.0:
+				orbit_hit_damage *= 1.0 + player.rune_mark_damage_bonus
 			if enemy_node.boss:
 				orbit_hit_damage *= boss_damage_mult
 			var ignite_hit: bool = player.burn or player.flame_talent
-			enemy_node.take_damage(orbit_hit_damage, ignite_hit, crit)
 			if player.weapon_poison and enemy_node.is_inside_tree():
-				enemy_node.apply_poison(maxf(2.0, orbit_hit_damage * 0.10), player.weapon_poison_duration)
+				enemy_node.apply_poison(maxf(3.0, orbit_hit_damage * 0.14), player.weapon_poison_duration)
+			if player.weapon_fire:
+				enemy_node.apply_fire_mark()
+			enemy_node.mark_attacker(player)
+			enemy_node.take_damage(orbit_hit_damage, ignite_hit, crit)
 			spawn_blade_hit_effect(blade_pos, player.orbit_weapon_tint)
 			if crit:
 				spawn_burst(blade_pos, Color("#ffd24a"), 8)
@@ -1606,8 +2119,6 @@ func process_orbitals(_delta: float) -> void:
 			var push_dir: Vector2 = (enemy_node.global_position - player.global_position).normalized()
 			if knock_force > 0.0:
 				enemy_node.apply_knockback(push_dir * knock_force * (0.35 if enemy_node.boss else 1.0))
-			if player.orbit_recoil_cd <= 0.0:
-				player.apply_orbit_recoil(-push_dir, 200.0)
 			if player.thunder_talent:
 				try_lightning_on(enemy_node, orbit_hit_damage * 0.8, 0.22)
 			if crit and player.crit_thunder_talent:
@@ -1632,7 +2143,7 @@ func process_orbitals(_delta: float) -> void:
 			var player_near := chest_center.distance_to(player.global_position) <= 76.0
 			if not blade_near and not player_near:
 				continue
-			var chest_key: int = -int(chest.get_instance_id()) - 1
+			var chest_key: int = i * 1000000007 + int(chest.get_instance_id())
 			if now < int(blade_cooldowns.get(chest_key, 0)):
 				continue
 			blade_cooldowns[chest_key] = now + 380
@@ -1652,9 +2163,10 @@ func process_orbitals(_delta: float) -> void:
 			spawn_weapon_pickup_at(cancel_pos, 0.4)
 			spawn_burst(cancel_pos, Color("#9fe8ff"), 10)
 			spawn_blade_hit_effect(cancel_pos, Color("#9fe8ff"))
-			play_sword_clash()
+			play_sword_clash(cancel_pos)
 			shake_camera(1.2)
-			player.damage_blade(i, 8.0)
+			player.remove_blade_at(i)
+			break
 		for proj_node in projectiles.get_children():
 			if not is_instance_valid(proj_node) or not proj_node is EmberProjectile:
 				continue
@@ -1684,7 +2196,12 @@ func process_orbitals(_delta: float) -> void:
 					broken_rival_blades.append({"rival": rival, "index": j, "pos": rival_blade_pos})
 				spawn_burst(blade_pos, Color("#ff9a8a"), 2)
 				spawn_blade_hit_effect(rival_blade_pos, Color("#ff9a8a"))
-				play_sword_clash()
+				play_sword_clash(rival_blade_pos)
+				if player.orbit_recoil_cd <= 0.0:
+					var recoil_dir: Vector2 = (player.global_position - rival_blade_pos).normalized()
+					if recoil_dir.length_squared() < 0.01:
+						recoil_dir = -player.aim_dir
+					player.apply_orbit_recoil(recoil_dir, 200.0)
 				if player.thunder_talent:
 					try_lightning_on(rival, blade_damage * player.damage_multiplier * player.level_damage_mult * 0.8, 0.25)
 	if not broken_rival_blades.is_empty():
@@ -1721,7 +2238,6 @@ func process_orbitals(_delta: float) -> void:
 		for key in blade_cooldowns.keys():
 			if int(blade_cooldowns[key]) < now:
 				blade_cooldowns.erase(key)
-
 func _resolve_rival_blade_breaks(entries: Array) -> void:
 	if entries.is_empty():
 		return
@@ -1741,7 +2257,6 @@ func _resolve_rival_blade_breaks(entries: Array) -> void:
 			var toss_dir: Vector2 = drop_pos - rival.global_position
 			rival.remove_rival_blade_at(int(entry["index"]))
 			_drop_broken_blade(drop_pos, toss_dir.normalized() * rng.randf_range(480.0, 1050.0), 2.0)
-
 func process_rival_blade_duels() -> void:
 	var entries: Array = []
 	for enemy_node in enemies.get_children():
@@ -1749,6 +2264,8 @@ func process_rival_blade_duels() -> void:
 			continue
 		var enemy := enemy_node as EmberEnemy
 		if enemy.kind != "rival" and not enemy.boss:
+			continue
+		if competitive_mode and not enemy.visible:
 			continue
 		for j in enemy.rival_blades.size():
 			if not is_instance_valid(enemy.rival_blades[j]):
@@ -1803,8 +2320,8 @@ func process_rival_blade_duels() -> void:
 					rival_duel_cd[pair_key] = now + 420
 					enemy_a.note_rival_hit(enemy_b, 9.0)
 					enemy_b.note_rival_hit(enemy_a, 9.0)
-					play_sword_clash()
 					var clash_mid: Vector2 = (entry["pos"] + other["pos"]) * 0.5
+					play_sword_clash(clash_mid)
 					spawn_blade_hit_effect(clash_mid, Color("#ffd478"))
 					spawn_burst(clash_mid, Color("#ffd478"), 5)
 					if enemy_a.damage_rival_blade(idx_a, 9.0):
@@ -1816,8 +2333,9 @@ func process_rival_blade_duels() -> void:
 		for key in rival_duel_cd.keys():
 			if int(rival_duel_cd[key]) < now:
 				rival_duel_cd.erase(key)
-
 func process_rival_body_duels() -> void:
+	if competitive_mode:
+		return
 	var rivals: Array[EmberEnemy] = []
 	for enemy_node in enemies.get_children():
 		if is_instance_valid(enemy_node) and enemy_node is EmberEnemy and enemy_node.kind == "rival":
@@ -1855,13 +2373,12 @@ func process_rival_body_duels() -> void:
 				_resolve_rival_blade_breaks(broken)
 			spawn_blade_hit_effect(mid, Color("#ffd478"))
 			spawn_burst(mid, Color("#ffd478"), 8)
-			play_sword_clash()
+			play_sword_clash(mid)
 			shake_camera(1.8)
 	if rival_body_cd.size() > 400:
 		for key in rival_body_cd.keys():
 			if int(rival_body_cd[key]) < now:
 				rival_body_cd.erase(key)
-
 func perform_melee_attack(origin: Vector2, direction: Vector2, amount: float, reach: float, arc_degrees: float, knockback: float, tint: Color, ignite: bool) -> void:
 	var slash := MeleeSlash.new()
 	slash.setup(origin, direction, reach, arc_degrees, tint)
@@ -1894,12 +2411,10 @@ func perform_melee_attack(origin: Vector2, direction: Vector2, amount: float, re
 		if absf(direction.angle_to(chest_offset.normalized())) > half_arc:
 			continue
 		chest.take_spirit_hit(amount * 0.6)
-
 func spawn_player_projectile(pos:Vector2,dir:Vector2,amount:float,speed:float,pierce:int,burn:bool,life_mult := 1.0)->void:
 	var p:=EmberProjectile.new();p.setup(self,dir,amount,speed,true,pierce,burn);p.lifetime = 540.0 / maxf(1.0, speed) * life_mult;p.global_position=pos;projectiles.add_child(p)
 func spawn_enemy_projectile(pos:Vector2,dir:Vector2,amount:float,speed:float,source_level := 1)->void:
 	var p:=EmberProjectile.new();p.setup(self,dir,amount,speed,false);p.set_durability(source_level);p.global_position=pos;projectiles.add_child(p)
-
 func player_nova(pos:Vector2,amount:float)->void:
 	var skill_visual := SkillVisual.new()
 	skill_visual.setup(pos, Color("#62e5c8"))
@@ -1907,11 +2422,63 @@ func player_nova(pos:Vector2,amount:float)->void:
 	spawn_burst(pos,Color("#57d6be"),32)
 	for e in enemies.get_children():
 		if is_instance_valid(e) and e.global_position.distance_to(pos)<190:e.take_damage(amount,true)
-
+func spawn_boss_poison_cloud(world_pos: Vector2) -> void:
+	var cloud := PoisonCloudScript.new()
+	cloud.setup(self, world_pos, 6.0, true)
+	effects.add_child(cloud)
+func spawn_boss_explosion(world_pos: Vector2, blast_radius := 110.0) -> void:
+	var blast := BossExplosionScript.new()
+	blast.setup(world_pos, blast_radius)
+	effects.add_child(blast)
+func damage_orbit_blades_in_radius(center: Vector2, radius: float, amount: float) -> void:
+	var broken_any := false
+	for idx in range(player.blade_strengths.size() - 1, -1, -1):
+		if idx >= player.blade_strengths.size():
+			continue
+		var blade_pos := player.blade_position(idx)
+		if blade_pos.distance_to(center) > radius:
+			continue
+		if player.damage_blade(idx, amount):
+			var drop_pos := blade_pos + _drop_scatter(50.0, 520.0)
+			var toss_dir := drop_pos - player.global_position
+			if toss_dir.length() < 1.0:
+				toss_dir = Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU))
+			player.remove_blade_at(idx)
+			_drop_broken_blade(drop_pos, toss_dir.normalized() * rng.randf_range(420.0, 900.0), 2.0)
+			spawn_burst(blade_pos, Color("#ff9a5a"), 10)
+			broken_any = true
+		else:
+			spawn_burst(blade_pos, Color("#ffb066"), 4)
+	if broken_any:
+		shake_camera(3.0)
+func spawn_boss_light_pillars(center: Vector2) -> void:
+	if ended:
+		return
+	var count := rng.randi_range(3, 5)
+	for i in count:
+		var angle := TAU * float(i) / float(count) + rng.randf_range(-0.45, 0.45)
+		var distance := rng.randf_range(150.0, 430.0)
+		var pillar_pos := center + Vector2.RIGHT.rotated(angle) * distance
+		if dungeon_mode and is_instance_valid(dungeon_mask):
+			pillar_pos = dungeon_mask.constrain_position(pillar_pos, 74.0)
+		var pillar := LightPillarScript.new()
+		pillar.setup(self, pillar_pos, 3.0)
+		pillar.leave_poison = i % 2 == 0
+		effects.add_child(pillar)
+	hud.show_toast("烈焰将至 · 2 秒后爆炸", Color("#ffd478"))
 func spawn_burst(pos:Vector2,color:Color,count:int)->void:
+	if not _sound_visible(pos, 120.0):
+		return
 	var burst:=BurstEffect.new();burst.setup(pos,color,count);effects.add_child(burst)
-
-func play_monster_hit() -> void:
+func _sound_visible(source_pos: Vector2, margin := 160.0) -> bool:
+	if source_pos == Vector2.INF or not is_instance_valid(camera):
+		return true
+	var view_center := camera.get_screen_center_position()
+	var view_rect := Rect2(view_center - get_viewport_rect().size * 0.5, get_viewport_rect().size).grow(margin)
+	return view_rect.has_point(source_pos)
+func play_monster_hit(source_pos := Vector2.INF) -> void:
+	if not _sound_visible(source_pos):
+		return
 	var now := Time.get_ticks_msec()
 	if now - last_monster_hit_ms < 85:
 		return
@@ -1926,8 +2493,9 @@ func play_monster_hit() -> void:
 		if is_instance_valid(audio):
 			audio.queue_free()
 	)
-
-func play_chest_hit() -> void:
+func play_chest_hit(source_pos := Vector2.INF) -> void:
+	if not _sound_visible(source_pos):
+		return
 	var now := Time.get_ticks_msec()
 	if now - last_chest_hit_ms < 80:
 		return
@@ -1943,13 +2511,15 @@ func play_chest_hit() -> void:
 		if is_instance_valid(audio):
 			audio.queue_free()
 	)
-
 func spawn_blade_hit_effect(pos: Vector2, tint: Color) -> void:
+	if not _sound_visible(pos, 120.0):
+		return
 	var spark := BladeHitSpark.new()
 	spark.setup(pos, tint)
 	effects.add_child(spark)
-
-func play_sword_clash() -> void:
+func play_sword_clash(source_pos := Vector2.INF) -> void:
+	if not _sound_visible(source_pos):
+		return
 	var now := Time.get_ticks_msec()
 	if now - last_impact_sound_ms < 90:
 		return
@@ -1964,31 +2534,26 @@ func play_sword_clash() -> void:
 		if is_instance_valid(audio):
 			audio.queue_free()
 	)
-
 func play_blade_impact(pos: Vector2, tint: Color) -> void:
 	spawn_blade_hit_effect(pos, tint)
-	play_sword_clash()
-
+	play_sword_clash(pos)
 func spawn_enemy_death(pos:Vector2,color:Color,is_boss:bool)->void:
+	if not _sound_visible(pos, 160.0):
+		return
 	spawn_burst(pos,color,34 if is_boss else 16)
 	var ring:=DeathRing.new()
 	ring.setup(pos,color,150.0 if is_boss else 64.0)
 	effects.add_child(ring)
 	shake_camera(4.5 if is_boss else 2.0)
-
 func on_spirit_sword_hit(enemy: EmberEnemy, damage: float, bounce_depth := 0) -> void:
 	if not is_instance_valid(enemy) or enemy.hp <= 0.0:
 		return
-	if is_instance_valid(player) and player.weapon_poison:
-		enemy.apply_poison(maxf(2.0, damage * 0.10), player.weapon_poison_duration)
-		spawn_burst(enemy.global_position, Color("#8ee36b"), 8)
 	if is_instance_valid(player) and player.spirit_bounces > 0 and bounce_depth < player.spirit_bounces:
 		_spawn_ricochet_sword(enemy, damage * 0.75, bounce_depth + 1)
 	if is_instance_valid(player) and player.spirit_thunder_talent:
 		try_lightning_on(enemy, damage * 0.8, 1.0)
 	if is_instance_valid(player) and player.hunter_mark_enabled:
 		enemy.marked_time = maxf(enemy.marked_time, 6.0)
-
 func _spawn_ricochet_sword(from_enemy: EmberEnemy, damage: float, depth: int) -> void:
 	var next_enemy: EmberEnemy = null
 	var best := 520.0
@@ -2006,31 +2571,34 @@ func _spawn_ricochet_sword(from_enemy: EmberEnemy, damage: float, depth: int) ->
 		return
 	var dir := (next_enemy.global_position - from_enemy.global_position).normalized()
 	var sword := SpiritSwordScript.new()
-	sword.setup(self, dir, damage, Color("#ffd36b"), false, player.spirit_size_mult * 0.85)
+	sword.setup(self, dir, damage, Color("#ffd36b"), false, player.spirit_size_mult * 0.85, spirit_sword_range, player.blade_texture, player.blade_rotation_offset)
 	sword.ignore_enemy = from_enemy
 	sword.bounce_depth = depth
 	sword.global_position = from_enemy.global_position + dir * 24.0
 	effects.add_child(sword)
-
 func on_player_dash(pos: Vector2) -> void:
 	if not is_instance_valid(player) or not player.dash_thunder_talent:
 		return
-	var nearest: EmberEnemy = null
-	var best := 300.0
+	var candidates: Array[EmberEnemy] = []
 	for enemy_node in enemies.get_children():
 		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
 			continue
 		var enemy := enemy_node as EmberEnemy
 		if enemy.hp <= 0.0:
 			continue
-		var distance: float = pos.distance_to(enemy.global_position)
-		if distance < best:
-			best = distance
-			nearest = enemy
-	if nearest:
-		try_lightning_on(nearest, blade_damage * player.damage_multiplier * 1.2, 1.0)
-
-func try_lightning_on(target: EmberEnemy, damage: float, chance := 1.0) -> bool:
+		if pos.distance_to(enemy.global_position) <= 460.0:
+			candidates.append(enemy)
+	candidates.sort_custom(func(a, b): return pos.distance_squared_to(a.global_position) < pos.distance_squared_to(b.global_position))
+	var bolts := mini(player.dash_thunder_power, candidates.size())
+	for i in bolts:
+		try_lightning_on(candidates[i], blade_damage * player.damage_multiplier * 1.2, 1.0)
+func on_poison_damage_tick(enemy: EmberEnemy, poison_damage: float) -> void:
+	if not is_instance_valid(player) or not player.poison_thunder_talent:
+		return
+	if not is_instance_valid(enemy) or enemy.hp <= 0.0:
+		return
+	try_lightning_on(enemy, maxf(12.0, poison_damage * 4.0), 1.0, 450)
+func try_lightning_on(target: EmberEnemy, damage: float, chance := 1.0, cooldown_ms := 700) -> bool:
 	if not is_instance_valid(target) or target.hp <= 0.0:
 		return false
 	var now := Time.get_ticks_msec()
@@ -2039,9 +2607,52 @@ func try_lightning_on(target: EmberEnemy, damage: float, chance := 1.0) -> bool:
 		return false
 	if chance < 1.0 and rng.randf() > chance:
 		return false
-	lightning_cd[key] = now + 700
-	spawn_lightning_strike(target.global_position, damage, target)
+	lightning_cd[key] = now + cooldown_ms
+	spawn_lightning_strike(target.global_position, damage * player.lightning_damage_mult, target)
 	return true
+func _run_vfx_demo() -> void:
+	if not is_instance_valid(player):
+		return
+	spawn_lightning_strike(player.global_position + Vector2(170, -20), 0.0, null)
+	spawn_boss_explosion(player.global_position + Vector2(-220, 40), 110.0)
+	spawn_boss_poison_cloud(player.global_position + Vector2(240, 80))
+	cast_rune_spell(player.global_position, Vector2.RIGHT, false, 1.0)
+
+func _cycle_vfx_test() -> void:
+	if not is_instance_valid(player):
+		return
+	if not hud.vfx_preview_enabled:
+		hud.show_toast("请在设置中开启特效预览", Color("#8fe8ff"))
+		return
+	vfx_test_step = (vfx_test_step + 1) % 6
+	var pos := player.global_position + Vector2(190, -25)
+	var label_text := ""
+	match vfx_test_step:
+		0:
+			spawn_lightning_strike(pos, 0.0, null)
+			label_text = "定点落雷"
+		1:
+			cast_rune_spell(player.global_position, (pos - player.global_position).normalized(), false, 1.0)
+			label_text = "红色菱形火焰"
+		2:
+			spawn_boss_explosion(pos, 110.0)
+			label_text = "火焰聚集爆炸"
+		3:
+			spawn_boss_poison_cloud(pos)
+			label_text = "毒雾"
+		4:
+			var pillar := LightPillarScript.new()
+			pillar.setup(self, pos, 0.0)
+			pillar.warning_time = 1.4
+			effects.add_child(pillar)
+			label_text = "聚火落柱"
+		5:
+			spawn_lightning_strike(player.global_position + Vector2(260, -40), 0.0, null)
+			spawn_boss_explosion(player.global_position + Vector2(-240, 40), 110.0)
+			spawn_boss_poison_cloud(player.global_position + Vector2(260, 80))
+			cast_rune_spell(player.global_position, Vector2.RIGHT, false, 1.0)
+			label_text = "全部特效"
+	hud.show_toast("特效测试：" + label_text, Color("#8fe8ff"))
 
 func spawn_lightning_strike(pos: Vector2, damage: float, target: EmberEnemy) -> void:
 	var bolt := LightningStrike.new()
@@ -2054,6 +2665,8 @@ func spawn_lightning_strike(pos: Vector2, damage: float, target: EmberEnemy) -> 
 func hit_flash(pos:Vector2,color:Color)->void:
 	var burst:=BurstEffect.new();burst.setup(pos,color,10);effects.add_child(burst)
 func spawn_damage_number(pos:Vector2,amount:float,strong:bool)->void:
+	if not _sound_visible(pos, 100.0):
+		return
 	var l:=Label.new()
 	l.text=str(int(amount))
 	l.position=pos+Vector2(rng.randf_range(-10,10),-26)
@@ -2078,8 +2691,9 @@ func spawn_damage_number(pos:Vector2,amount:float,strong:bool)->void:
 	float_tw.tween_property(l,"position:y",l.position.y-44.0,0.66)
 	float_tw.tween_property(l,"modulate:a",0.0,0.42).set_delay(0.22)
 	float_tw.chain().tween_callback(l.queue_free)
-
 func spawn_gold_text(pos: Vector2, amount: int) -> void:
+	if not _sound_visible(pos, 100.0):
+		return
 	var l := Label.new()
 	l.text = "+%dG" % amount
 	l.position = pos + Vector2(-14, -40)
@@ -2094,34 +2708,41 @@ func spawn_gold_text(pos: Vector2, amount: int) -> void:
 	tw.tween_property(l, "position:y", l.position.y - 34.0, 0.7)
 	tw.tween_property(l, "modulate:a", 0.0, 0.7)
 	tw.chain().tween_callback(l.queue_free)
-
 func add_run_gold(amount: int) -> void:
 	run_gold += maxi(0, amount)
 	update_hud()
-
 func add_run_material(kind: String, amount: int) -> void:
 	run_materials[kind] = int(run_materials.get(kind, 0)) + maxi(0, amount)
 	update_hud()
-
 func random_material_kind() -> String:
 	var kinds := ["玄铁", "灵石", "灵石", "妖丹"]
 	return kinds[rng.randi_range(0, kinds.size() - 1)]
-
 func spawn_loot_drop(pos: Vector2, kind: String, amount: int) -> void:
 	var loot := MaterialPickupScript.new()
 	loot.setup(self, kind, amount, LOOT_ICONS.get(kind, LOOT_ICONS["金币"]), LOOT_COLORS.get(kind, Color.WHITE))
 	loot.global_position = _clamp_dungeon_item(pos + Vector2(rng.randf_range(-26, 26), rng.randf_range(-22, 22)), 24.0)
 	pickups.add_child(loot)
-
 func collect_loot(kind: String, amount: int) -> void:
 	if kind == "金币":
 		add_run_gold(amount)
 	else:
 		add_run_material(kind, amount)
-
 func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 	kills+=1
 	player.register_kill()
+	if competitive_mode and enemy.kind == "rival":
+		var transferred := _transfer_rival_talents(enemy)
+		if not transferred:
+			for i in maxi(1, enemy.rival_talents.size()):
+				var offset := Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU)) * rng.randf_range(20.0, 90.0)
+				_spawn_talent_orb(enemy.global_position + offset)
+		call_deferred("_check_competitive_win")
+	if is_instance_valid(player) and player.weapon_fire:
+		spawn_burst(enemy.global_position, Color("#ff7048"), 24)
+		spawn_burst(enemy.global_position + Vector2(0, -12), Color("#ffd478"), 10)
+	if is_instance_valid(player) and player.weapon_poison:
+		spawn_burst(enemy.global_position, Color("#5fe06a"), 28)
+		spawn_burst(enemy.global_position + Vector2(0, -10), Color("#b8ff9a"), 12)
 	if dungeon_mode:
 		_handle_dungeon_kill(enemy)
 		return
@@ -2131,7 +2752,7 @@ func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 		player.heal(25.0)
 		hud.hide_boss()
 		hud.set_boss_stage(bosses_killed)
-		hud.show_toast("第 %d 位领主被击破 · 敌人强度 ×%d" % [bosses_killed, int(scaling)], Color("#ffd478"))
+		hud.show_toast("第 %d 位 BOSS 被击破 · 敌人强度 ×%d" % [bosses_killed, int(scaling)], Color("#ffd478"))
 		shake_camera(7.0)
 		spawn_burst(enemy.global_position, Color("#ffd478"), 44)
 		for i in 6:
@@ -2144,9 +2765,11 @@ func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 				enemy_node.double_rival_blades()
 				enemy_node.increase_rival_blade_size()
 		return
-	var drop_chance := 0.05 + sword_drop_bonus
+	var drop_chance := 0.08 + sword_drop_bonus
 	if enemy.elite:
-		drop_chance = 0.30 + sword_drop_bonus
+		drop_chance = 0.36 + sword_drop_bonus
+	if competitive_mode:
+		drop_chance = 0.60
 	if enemy.kind == "rival":
 		rival_deaths += 1
 		if rival_deaths % 3 == 0:
@@ -2155,8 +2778,9 @@ func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 				if is_instance_valid(rival_node) and rival_node is EmberEnemy and rival_node.kind == "rival":
 					rival_node.grant_rival_talent()
 			hud.show_toast("3 名剑士陨落 · 其余剑士习得天赋", Color("#ff9a8a"))
-		for i in 3:
-			spawn_weapon_pickup_at(enemy.global_position + Vector2(rng.randf_range(-40, 40), rng.randf_range(-40, 40)))
+		for i in maxi(1, enemy.rival_blade_count):
+			var sword_offset := Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU)) * rng.randf_range(24.0, 92.0)
+			spawn_weapon_pickup_at(enemy.global_position + sword_offset, 0.06 * i)
 		hud.show_toast("剑士被击破 · 夺回飞剑", Color("#9fe8ff"))
 		rival_timer = minf(rival_timer, 6.0)
 	if enemy.kind != "rival" and rng.randf() < drop_chance:
@@ -2167,7 +2791,6 @@ func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 	if enemy.kind != "rival" and rng.randf() < talent_chance:
 		_spawn_talent_orb(enemy.global_position + Vector2(0, -12))
 	shake_camera(2.2)
-
 func _handle_dungeon_kill(enemy: EmberEnemy) -> void:
 	var is_final := is_instance_valid(dungeon_final_boss) and enemy == dungeon_final_boss
 	if enemy.boss:
@@ -2190,12 +2813,22 @@ func _handle_dungeon_kill(enemy: EmberEnemy) -> void:
 		spawn_loot_drop(enemy.global_position, random_material_kind(), 1)
 	elif rng.randf() < 0.26:
 		spawn_loot_drop(enemy.global_position, random_material_kind(), 1)
+	if rng.randf() < iron_drop_bonus:
+		spawn_loot_drop(enemy.global_position, "玄铁", 1)
+	if rng.randf() < demon_drop_bonus:
+		spawn_loot_drop(enemy.global_position, "妖丹", 1)
 	if rng.randf() < 0.12 + spirit_stone_bonus:
 		spawn_loot_drop(enemy.global_position, "灵石", 1)
-	if rng.randf() < 0.05 + sword_drop_bonus or (enemy.elite and rng.randf() < 0.30):
+	if not competitive_mode and (rng.randf() < 0.06 + sword_drop_bonus or (enemy.elite and rng.randf() < 0.32)):
 		spawn_weapon_pickup_at(enemy.global_position)
 	shake_camera(2.2)
-
+	if competitive_mode and enemy.kind != "rival":
+		var respawn_kind := enemy.kind
+		get_tree().create_timer(10.0).timeout.connect(_respawn_competitive_enemy.bind(respawn_kind))
+func _respawn_competitive_enemy(kind: String) -> void:
+	if not competitive_mode or ended or not is_instance_valid(player):
+		return
+	spawn_enemy(kind, false, false, _random_competitive_point())
 func available_upgrades() -> Array[String]:
 	var pool: Array[String] = ["vitality","spin","leech"]
 	if player.dash_cd_reduction < 0.8:
@@ -2206,8 +2839,7 @@ func available_upgrades() -> Array[String]:
 		pool.append("swift")
 	if player.dash_distance_stacks < 5:
 		pool.append("dash_distance")
-	if player.orbit_rings < 2:
-		pool.append("outer_ring")
+	pool.append("dash_spin")
 	if player.orbit_range_stacks < 5:
 		pool.append("orbit_range")
 	if player.orbit_count > 0 and player.orbit_count < player.max_blades():
@@ -2237,15 +2869,25 @@ func available_upgrades() -> Array[String]:
 		pool.append("dash_thunder")
 	if player.dash_extra_max < 5:
 		pool.append("dash_charge")
-	if player.sword_spirit_unlocked and not player.spirit_thunder_talent:
+	if player.weapon_id == "thunder" and player.sword_spirit_unlocked and not player.spirit_thunder_talent:
 		pool.append("spirit_thunder")
+	if player.weapon_id == "thunder" and player.spirit_bounces < 6:
+		pool.append("thunder_bounce")
+	if player.weapon_id == "thunder" or player.thunder_talent:
+		pool.append("thunder_power")
+	if player.thunder_talent and player.weapon_poison and not player.poison_thunder_talent:
+		pool.append("poison_thunder")
+	if not player.rune_poison_mode:
+		pool.append("poison_gas")
 	if player.crit_chance < 0.6:
 		pool.append("blade_crit")
 	pool.append_array(["spirit_rate","spirit_power"])
 	if player.spirit_double_stacks < 5:
 		pool.append("spirit_double")
+	pool.append("spirit_more")
+	if player.spirit_bounces < 6:
+		pool.append("spirit_bounce")
 	return pool
-
 func upgrade_weight(id: String) -> float:
 	match id:
 		"blade_power":
@@ -2264,6 +2906,22 @@ func upgrade_weight(id: String) -> float:
 			return 0.8
 		"spirit_double":
 			return 0.8
+		"spirit_more":
+			return 1.4
+		"spirit_bounce":
+			return 1.2
+		"thunder_bounce":
+			return 1.0
+		"thunder_power":
+			return 0.9
+		"poison_thunder":
+			return 1.2
+		"poison_gas":
+			return 1.0
+		"orbit_radius":
+			return 1.1
+		"dash_spin":
+			return 1.0
 		"spirit_power":
 			return 1.8
 		"rapid":
@@ -2276,7 +2934,6 @@ func upgrade_weight(id: String) -> float:
 			return 1.1
 		_:
 			return 1.0
-
 func _show_talent_choices(heading := "") -> bool:
 	var pool := available_upgrades()
 	var unique_pool: Array[String] = []
@@ -2305,20 +2962,27 @@ func _show_talent_choices(heading := "") -> bool:
 		entries.append({"id": id, "power": _roll_quality()})
 	hud.show_upgrades(entries, heading)
 	return true
-
 func _roll_quality() -> int:
+	var blue_bonus := 0.0
+	var purple_bonus := 0.0
+	var gold_bonus := 0.0
+	if is_instance_valid(state):
+		blue_bonus = 0.03 * float(state.talent_level("xp_gain"))
+		purple_bonus = 0.03 * float(state.talent_level("sword_drop"))
+		gold_bonus = 0.03 * float(state.talent_level("orbit_gift"))
+	var gold_chance := 0.01 + gold_bonus
+	var purple_chance := 0.03 + purple_bonus
+	var blue_chance := 0.10 + blue_bonus
 	var roll := rng.randf()
-	if roll < 0.05:
+	if roll < gold_chance:
 		return 4
-	if roll < 0.20:
+	if roll < gold_chance + purple_chance:
 		return 3
-	if roll < 0.50:
+	if roll < gold_chance + purple_chance + blue_chance:
 		return 2
 	return 1
-
 func show_level_up() -> void:
 	_show_talent_choices("")
-
 func _on_upgrade(id: String, power := 1) -> void:
 	player.apply_upgrade(id, power)
 	run_upgrades.append(id)
@@ -2328,7 +2992,6 @@ func _on_upgrade(id: String, power := 1) -> void:
 	if pending_talent_advance:
 		pending_talent_advance = false
 		_advance_to_next_level()
-
 func _update_dungeon(_delta: float) -> void:
 	if ended:
 		return
@@ -2347,11 +3010,6 @@ func _update_dungeon(_delta: float) -> void:
 				player.global_position = dungeon_last_safe
 		else:
 			dungeon_last_safe = target_pos
-	var minute := int(elapsed / 60.0)
-	if minute != dungeon_minute:
-		dungeon_minute = minute
-		scaling *= 1.12
-		hud.show_toast("历练第 %d 分钟 · 敌人强化" % minute, Color("#ffb27a"))
 	if not dungeon_cleared and dungeon_mini_index < dungeon_mini_points.size():
 		var next_point: Vector2 = dungeon_mini_points[dungeon_mini_index]
 		if player.global_position.distance_to(next_point) < 760.0:
@@ -2359,13 +3017,18 @@ func _update_dungeon(_delta: float) -> void:
 			dungeon_mini_index += 1
 	if not dungeon_cleared and not is_instance_valid(dungeon_final_boss) and player.global_position.distance_to(dungeon_final_point) < 900.0:
 		dungeon_final_boss = spawn_dungeon_boss_at(dungeon_final_point, run_tier + (2 if dungeon_is_big else 1), 2.2 if dungeon_is_big else 1.0)
+		if run_level == 6 and dungeon_is_big and is_instance_valid(dungeon_final_boss):
+			dungeon_final_boss.rival_blade_count = mini(120, dungeon_final_boss.rival_blade_count + 24)
+			dungeon_final_boss.rival_rings = maxi(2, dungeon_final_boss.rival_rings)
+			dungeon_final_boss.max_hp *= 1.30
+			dungeon_final_boss.hp = dungeon_final_boss.max_hp
+			dungeon_final_boss.damage *= 1.15
+			dungeon_final_boss.enable_sixth_skill()
 		hud.show_toast("大 BOSS 现身 · 击破后进入下一关" if dungeon_is_big else "守关 BOSS 现身 · 击破后进入下一关", Color("#ff9a62"))
-
 func spawn_dungeon_miniboss(index: int) -> void:
 	var pos: Vector2 = dungeon_mini_points[index]
 	spawn_dungeon_boss_at(pos, run_tier + 1, 0.85)
-	hud.show_toast("小 BOSS 出现", Color("#ff9a62"))
-
+	hud.show_toast("大 BOSS 出现", Color("#ff9a62"))
 func spawn_dungeon_boss_at(pos: Vector2, tier: int, hp_mult: float) -> EmberEnemy:
 	var boss := spawn_ring_boss(tier, true)
 	if not is_instance_valid(boss):
@@ -2376,7 +3039,6 @@ func spawn_dungeon_boss_at(pos: Vector2, tier: int, hp_mult: float) -> EmberEnem
 	boss.hp = boss.max_hp
 	boss.damage *= 1.0 + float(tier - 1) * 0.10
 	return boss
-
 func _complete_dungeon_level(portal_center: Vector2) -> void:
 	if dungeon_cleared or ended:
 		return
@@ -2387,7 +3049,6 @@ func _complete_dungeon_level(portal_center: Vector2) -> void:
 	hud.show_toast("BOSS 被击破 · 传送门 3 秒后开启", Color("#ffe3a2"))
 	shake_camera(8.0)
 	spawn_burst(portal_pos, Color("#ffd478"), 60)
-
 func _spawn_dungeon_portal() -> void:
 	if portal_ready or not dungeon_cleared or ended:
 		return
@@ -2398,7 +3059,6 @@ func _spawn_dungeon_portal() -> void:
 	portal_ready = true
 	hud.show_toast("传送门已开启 · 走近后按 E 进入下一关", Color("#8fe8ff"))
 	spawn_burst(portal_pos, Color("#8fe8ff"), 30)
-
 func _update_portal(delta: float) -> void:
 	if portal_timer > 0.0:
 		portal_timer -= delta
@@ -2410,10 +3070,9 @@ func _update_portal(delta: float) -> void:
 	if not portal_ready or portal_used or not is_instance_valid(portal_node):
 		return
 	var near := player.global_position.distance_to(portal_node.global_position) < 120.0
-	hud.set_interact_prompt("按 E 进入下一关" if near else "")
+	hud.set_interact_prompt("按 E 进入下一关" if near else "", portal_node.global_position)
 	if near and just_pressed:
 		_use_portal()
-
 func _use_portal() -> void:
 	if portal_used or not portal_ready or ended:
 		return
@@ -2424,7 +3083,6 @@ func _use_portal() -> void:
 	if not _show_talent_choices("关卡通过 · 选择一项天赋"):
 		pending_talent_advance = false
 		_advance_to_next_level()
-
 func _boss_loot_burst(center: Vector2, is_final: bool) -> void:
 	var burst_center := _clamp_dungeon_item(center, 24.0)
 	var drops := 22 if is_final else 14
@@ -2445,7 +3103,6 @@ func _boss_loot_burst(center: Vector2, is_final: bool) -> void:
 			var chest_pos := _clamp_dungeon_item(burst_center + Vector2.RIGHT.rotated(angle) * rng.randf_range(180.0, 340.0), 42.0)
 			spawn_chest(chest_pos, false)
 	spawn_burst(burst_center, Color("#ffd478"), 70 if is_final else 42)
-
 func _advance_to_next_level() -> void:
 	if not dungeon_mode:
 		return
@@ -2460,41 +3117,73 @@ func _advance_to_next_level() -> void:
 		"blades": player.orbit_count,
 	}
 	dungeon_level_cleared.emit(next_state)
-
+func _play_death_burst() -> void:
+	if not is_instance_valid(player):
+		return
+	var death_pos := player.global_position
+	player.visible = false
+	spawn_burst(death_pos, Color("#9fe8ff"), 48)
+	spawn_burst(death_pos, Color("#ffd478"), 28)
+	spawn_burst(death_pos, Color("#ffffff"), 16)
+	spawn_enemy_death(death_pos, Color("#9fe8ff"), false)
+	shake_camera(8.0)
 func _on_player_died()->void:
+	if not competitive_mode and dungeon_mode and is_instance_valid(state) and state.consume_revive_pill():
+		_play_death_burst()
+		await get_tree().create_timer(0.55).timeout
+		if not is_instance_valid(player):
+			return
+		player.visible = true
+		player.revive(0.5)
+		ended = false
+		for enemy_node in enemies.get_children():
+			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+				continue
+			var enemy := enemy_node as EmberEnemy
+			if enemy.global_position.distance_to(player.global_position) < 360.0:
+				var push := (enemy.global_position - player.global_position)
+				if push.length_squared() < 1.0:
+					push = Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU))
+				enemy.apply_knockback(push.normalized() * 360.0)
+		spawn_burst(player.global_position, Color("#ffd478"), 40)
+		hud.show_toast("还魂丹生效 · 原地复活", Color("#ffe3a2"))
+		update_hud()
+		return
 	ended=true
-	if dungeon_mode:
-		_bank_run(0.5)
-	elif is_instance_valid(state):
+	_play_death_burst()
+	await get_tree().create_timer(1.15).timeout
+	if dungeon_mode and not competitive_mode:
+		_bank_run(1.0)
+	elif is_instance_valid(state) and not competitive_mode:
 		state.save_state()
 	hud.show_end(false,elapsed,kills,run_upgrades.size())
-
 func _return_to_city() -> void:
-	if dungeon_mode:
+	if dungeon_mode and not competitive_mode:
 		_bank_run(1.0)
 	return_to_city.emit()
-
 func _bank_run(ratio: float) -> void:
 	if run_banked or not is_instance_valid(state):
 		return
 	run_banked = true
 	state.bank_run(run_materials, run_gold, ratio)
 	state.save_state()
-
 func restart_game()->void:
 	if dungeon_mode:
 		restart_dungeon_requested.emit()
 	else:
 		get_tree().reload_current_scene()
-
 func update_hud()->void:
 	if not is_instance_valid(hud) or not is_instance_valid(player):return
 	hud.update_status(player.hp,player.max_hp,elapsed,wave,kills)
+	hud.set_rune_skill(player.rune_charges, player.rune_max_charges, player.rune_recharge)
 	hud.set_blade_strength(player.average_blade_strength(), player.blade_strength_max)
 	hud.set_distance(distance_from_origin_meters(), next_boss_ring * boss_ring_meters)
 	if dungeon_mode:
-		hud.set_run_info(run_level, dungeon_is_big, run_upgrades.size())
-		hud.set_dungeon_time(elapsed, is_instance_valid(dungeon_final_boss), run_level, dungeon_is_big, run_upgrades.size(), portal_ready)
+		if competitive_mode:
+			hud.set_competitive_status(elapsed, count_rivals(), competitive_zone_radius, competitive_zone_damage, spawn_origin, competitive_zone_started, competitive_countdown)
+		else:
+			hud.set_run_info(run_level, dungeon_is_big, run_upgrades.size())
+			hud.set_dungeon_time(elapsed, is_instance_valid(dungeon_final_boss), run_level, dungeon_is_big, run_upgrades.size(), portal_ready)
 		hud.set_bag(run_materials, run_gold)
 	else:
 		hud.hide_bag()
@@ -2506,7 +3195,7 @@ func update_hud()->void:
 				if e == dungeon_final_boss:
 					hud.set_boss_name("大 BOSS" if dungeon_is_big else "守关 BOSS")
 				else:
-					hud.set_boss_name("小 BOSS")
+					hud.set_boss_name("大 BOSS")
 			else:
 				hud.set_boss_name("区域领主 Lv.%d" % e.enemy_level)
 			shown_boss = true
@@ -2519,7 +3208,6 @@ func update_hud()->void:
 			shown_boss = true
 	if not shown_boss:
 		hud.hide_boss()
-
 class SkillVisual extends Sprite2D:
 	var life := 0.5
 	func setup(pos: Vector2, tint: Color) -> void:
@@ -2535,7 +3223,6 @@ class SkillVisual extends Sprite2D:
 		modulate.a = clampf(life / 0.5, 0.0, 1.0)
 		if life <= 0:
 			queue_free()
-
 class BurstEffect extends Node2D:
 	var particles:Array[Dictionary]=[]
 	var life:=0.55
@@ -2556,7 +3243,6 @@ class BurstEffect extends Node2D:
 		for item in particles:
 			var size_value: float = item["s"]
 			draw_rect(Rect2(item["p"] - Vector2(size_value, size_value) / 2.0, Vector2(size_value, size_value)), Color(base_color, clampf(life / 0.55, 0, 1)))
-
 class BladeHitSpark extends Node2D:
 	var life := 0.16
 	var total := 0.16
@@ -2576,7 +3262,6 @@ class BladeHitSpark extends Node2D:
 		draw_arc(Vector2.ZERO, radius, 0, TAU, 20, Color(tint, 0.75 * fade), 2.0)
 		draw_line(Vector2(-13, 0), Vector2(13, 0), Color(1.0, 0.96, 0.8, 0.85 * fade), 2.0)
 		draw_line(Vector2(0, -13), Vector2(0, 13), Color(1.0, 0.96, 0.8, 0.85 * fade), 2.0)
-
 class DeathRing extends Node2D:
 	var life := 0.45
 	var total := 0.45
@@ -2600,24 +3285,27 @@ class DeathRing extends Node2D:
 		draw_arc(Vector2.ZERO, radius, 0, TAU, 48, Color(tint, 0.85 * fade), 4.0)
 		draw_arc(Vector2.ZERO, radius * 0.68, 0, TAU, 40, Color(1.0, 0.95, 0.75, 0.55 * fade), 2.0)
 		draw_circle(Vector2.ZERO, 14.0 * fade, Color(1.0, 1.0, 1.0, 0.35 * fade))
-
 class LightningStrike extends Node2D:
-	var life := 0.22
-	var total := 0.22
+	var life := 0.30
+	var total := 0.30
 	var points: Array[Vector2] = []
-	var branch_points: Array[Vector2] = []
+	var branches: Array[PackedVector2Array] = []
 	func setup(pos: Vector2) -> void:
 		global_position = pos
 		z_index = 36
 		var steps := 7
 		for i in range(steps + 1):
 			var t := float(i) / float(steps)
-			var x := randf_range(-30.0, 30.0) if i != steps else 0.0
-			points.append(Vector2(x, lerpf(-420.0, 0.0, t)))
-		var start := points[4]
-		branch_points = [start]
-		for i in 4:
-			branch_points.append(start + Vector2(randf_range(20.0, 70.0), randf_range(-30.0, 40.0)) * (1.0 if i % 2 == 0 else -1.0) + Vector2(0, -20.0 * i))
+			var x := randf_range(-26.0, 26.0) if i != steps else 0.0
+			points.append(Vector2(x, lerpf(-400.0, 0.0, t)))
+		var branch := PackedVector2Array()
+		var cursor := points[4]
+		branch.append(cursor)
+		var side := 1.0 if randf() < 0.5 else -1.0
+		for i in 3:
+			cursor += Vector2(side * randf_range(8.0, 18.0), randf_range(14.0, 24.0))
+			branch.append(cursor)
+		branches.append(branch)
 	func _process(delta: float) -> void:
 		life -= delta
 		queue_redraw()
@@ -2625,9 +3313,15 @@ class LightningStrike extends Node2D:
 			queue_free()
 	func _draw() -> void:
 		var fade := clampf(life / total, 0.0, 1.0)
-		draw_polyline(points, Color(0.75, 0.9, 1.0, 0.9 * fade), 5.0)
-		draw_polyline(points, Color(1.0, 1.0, 1.0, 0.95 * fade), 2.0)
-		if branch_points.size() >= 2:
-			draw_polyline(branch_points, Color(0.6, 0.82, 1.0, 0.7 * fade), 2.0)
-		draw_circle(Vector2.ZERO, 22.0 * fade, Color(0.7, 0.9, 1.0, 0.35 * fade))
-		draw_arc(Vector2.ZERO, 34.0 * (1.0 - fade) + 10.0, 0, TAU, 32, Color(0.8, 0.95, 1.0, 0.45 * fade), 2.0)
+		# Narrow blue halo behind the bolt.
+		draw_polyline(points, Color(0.08, 0.30, 1.0, 0.20 * fade), 9.0)
+		draw_polyline(points, Color(0.32, 0.70, 1.0, 0.62 * fade), 4.5)
+		draw_polyline(points, Color(0.88, 0.97, 1.0, 0.86 * fade), 2.0)
+		draw_polyline(points, Color(1.0, 1.0, 1.0, 0.98 * fade), 1.1)
+		for branch in branches:
+			draw_polyline(branch, Color(0.12, 0.38, 1.0, 0.18 * fade), 4.5)
+			draw_polyline(branch, Color(0.68, 0.90, 1.0, 0.52 * fade), 2.0)
+			draw_polyline(branch, Color(0.96, 1.0, 1.0, 0.82 * fade), 0.9)
+		draw_circle(Vector2.ZERO, 36.0 * fade, Color(0.10, 0.34, 1.0, 0.12 * fade))
+		draw_arc(Vector2.ZERO, 46.0 * (1.0 - fade) + 16.0, 0, TAU, 32, Color(0.65, 0.88, 1.0, 0.55 * fade), 3.0)
+		draw_arc(Vector2.ZERO, 30.0, 0, TAU, 24, Color(1.0, 1.0, 1.0, 0.35 * fade), 1.5)

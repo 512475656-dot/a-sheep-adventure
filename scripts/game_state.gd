@@ -16,12 +16,13 @@ const TALENT_ORDER := [
 	"dash_extra", "vitality", "sword_drop", "orbit_strength", "boss_damage",
 	"spirit_stone", "move_speed", "orbit_spin", "initial_orbit", "initial_spirit",
 	"gold_gain", "xp_gain", "crit_chance", "crit_damage", "blade_strength",
-	"lifesteal", "dash_cooldown", "blade_size", "damage_reduction", "chest_luck", "orbit_gift"
+	"lifesteal", "dash_cooldown", "blade_size", "damage_reduction", "chest_luck", "orbit_gift",
+	"spirit_extra", "pickup_range", "orbit_auto", "level_heal", "rune_mark"
 ]
 const TALENTS := {
-	"dash_extra": {"name": "幻影步", "desc": "局内闪避次数 +1", "cost": 4},
+	"dash_extra": {"name": "幻影步", "desc": "局内冲刺次数 +1", "cost": 4},
 	"vitality": {"name": "厚土身", "desc": "生命上限 +20%", "cost": 4},
-	"sword_drop": {"name": "御剑机缘", "desc": "小怪掉落飞剑概率 +3%", "cost": 5},
+	"sword_drop": {"name": "御剑机缘", "desc": "紫色天赋出现概率 +3%", "cost": 5},
 	"orbit_strength": {"name": "护体真意", "desc": "绕剑强度 +12%", "cost": 6},
 	"boss_damage": {"name": "屠戮", "desc": "对 BOSS 伤害 +15%", "cost": 8},
 	"spirit_stone": {"name": "灵石亲和", "desc": "灵石掉落概率 +5%", "cost": 6},
@@ -30,24 +31,29 @@ const TALENTS := {
 	"initial_orbit": {"name": "起手剑", "desc": "初始绕剑 +1", "cost": 6},
 	"initial_spirit": {"name": "起手飞剑", "desc": "初始追踪飞剑 +1", "cost": 8},
 	"gold_gain": {"name": "聚财", "desc": "金币获取 +20%", "cost": 5},
-	"xp_gain": {"name": "悟性", "desc": "经验获取 +15%", "cost": 5},
+	"xp_gain": {"name": "悟性", "desc": "蓝色天赋出现概率 +3%", "cost": 5},
 	"crit_chance": {"name": "锋锐", "desc": "暴击率 +5%", "cost": 7},
 	"crit_damage": {"name": "破军", "desc": "暴击伤害 +20%", "cost": 7},
-	"blade_strength": {"name": "精钢", "desc": "飞剑强度上限 +15%", "cost": 6},
+	"blade_strength": {"name": "御剑术", "desc": "追踪飞剑数量 +1", "cost": 6},
 	"lifesteal": {"name": "虹吸", "desc": "生命汲取 +2%", "cost": 10},
-	"dash_cooldown": {"name": "轻身", "desc": "闪避冷却 -15%", "cost": 7},
-	"blade_size": {"name": "巨剑", "desc": "绕剑体积 +8%", "cost": 8},
+	"dash_cooldown": {"name": "轻身", "desc": "冲刺冷却 -15%", "cost": 7},
+	"blade_size": {"name": "剑术", "desc": "绕剑伤害 +1%", "cost": 8},
 	"damage_reduction": {"name": "护体", "desc": "受到伤害 -8%", "cost": 10},
 	"chest_luck": {"name": "寻宝", "desc": "开局宝箱数量 +1", "cost": 7},
-	"orbit_gift": {"name": "御剑天成", "desc": "自动绕剑间隔缩短 0.8 秒", "cost": 8}
+	"orbit_gift": {"name": "天选之人", "desc": "金色天赋出现概率 +3%", "cost": 8},
+	"spirit_extra": {"name": "万剑归宗", "desc": "初始追踪飞剑 +1", "cost": 9},
+	"pickup_range": {"name": "纳物", "desc": "自动拾取范围 +1 米", "cost": 5},
+	"orbit_auto": {"name": "御剑加速", "desc": "自动绕剑间隔 -1 秒", "cost": 8},
+	"level_heal": {"name": "回春", "desc": "进入下一关回复 2 点生命", "cost": 7},
+	"rune_mark": {"name": "符文刻印", "desc": "符文法术球标记目标 5 秒；每层使绕剑/飞剑对其伤害 +10%", "cost": 8}
 }
 const WEAPONS := {
-	"treasure": {"name": "多宝", "skin": "default", "color": Color("#ffd36b"), "desc": "杀怪掉落灵石概率 +20%", "strength": 0.95, "spin": 1.00, "size": 1.00, "spirit": 1.00},
-	"wind": {"name": "风剑", "skin": "wind", "color": Color("#7fe6b0"), "desc": "闪避时绕剑转速 +50%，5 层 +250%", "strength": 0.95, "spin": 1.15, "size": 0.90, "spirit": 0.95},
+	"treasure": {"name": "多宝", "skin": "default", "color": Color("#ffd36b"), "desc": "灵石掉落 +20%；每层妖丹/玄铁掉落 +2%", "strength": 0.95, "spin": 1.00, "size": 1.00, "spirit": 1.00},
+	"wind": {"name": "风剑", "skin": "wind", "color": Color("#7fe6b0"), "desc": "每层绕剑转速 +20%", "strength": 0.95, "spin": 1.15, "size": 0.90, "spirit": 0.95},
 	"dragon": {"name": "青龙刀", "skin": "dragon", "color": Color("#5fe0b0"), "desc": "绕剑基础生命值翻倍", "strength": 1.05, "spin": 0.85, "size": 1.15, "spirit": 0.90},
-	"fire": {"name": "火剑", "skin": "fire", "color": Color("#ff7048"), "desc": "绕剑与追踪剑伤害翻倍", "strength": 1.00, "spin": 1.00, "size": 1.00, "spirit": 1.00},
+	"fire": {"name": "火剑", "skin": "fire", "color": Color("#ff7048"), "desc": "命中附加火焰；对有火焰目标每层暴击+1%、伤害+30%", "strength": 1.00, "spin": 1.00, "size": 1.00, "spirit": 1.00},
 	"poison": {"name": "毒剑", "skin": "poison", "color": Color("#8ee36b"), "desc": "绕剑和追剑使敌人中毒 5 秒", "strength": 1.00, "spin": 0.95, "size": 1.00, "spirit": 0.90},
-	"thunder": {"name": "雷剑", "skin": "thunder", "color": Color("#7fd8ff"), "desc": "追踪剑在敌人之间弹射两次", "strength": 0.95, "spin": 1.10, "size": 0.95, "spirit": 1.05}
+	"thunder": {"name": "雷剑", "skin": "thunder", "color": Color("#7fd8ff"), "desc": "每层追踪剑弹射 +1 次", "strength": 0.95, "spin": 1.10, "size": 0.95, "spirit": 1.05}
 }
 
 var gold := 120
@@ -62,6 +68,7 @@ var equipment := {}
 var character_level := 1
 var realm := 0
 var pills := 0
+var revive_pills := 0
 var dungeon_stage := 1
 var talents := {}
 
@@ -316,6 +323,23 @@ func use_pill() -> bool:
 	save_state()
 	return true
 
+func revive_pill_cost() -> Dictionary:
+	return {"gold": 100, "materials": {"妖丹": 50, "灵石": 50}}
+
+func craft_revive_pill() -> bool:
+	if not _pay(revive_pill_cost()):
+		return false
+	revive_pills += 1
+	save_state()
+	return true
+
+func consume_revive_pill() -> bool:
+	if revive_pills <= 0:
+		return false
+	revive_pills -= 1
+	save_state()
+	return true
+
 func realm_name() -> String:
 	return REALMS[clampi(realm, 0, REALMS.size() - 1)]
 
@@ -386,6 +410,9 @@ func apply_to_player(player) -> void:
 	var dash_lv := talent_level("dash_extra")
 	var dash_cd_lv := talent_level("dash_cooldown")
 	var spirit_lv := talent_level("initial_spirit")
+	var extra_spirit_lv := talent_level("spirit_extra")
+	var pickup_lv := talent_level("pickup_range")
+	var rune_lv := talent_level("rune_mark")
 	var guard_lv := talent_level("damage_reduction")
 	if vitality_lv > 0:
 		player.max_hp *= 1.0 + 0.20 * float(vitality_lv)
@@ -398,11 +425,11 @@ func apply_to_player(player) -> void:
 	if crit_dmg_lv > 0:
 		player.crit_damage_mult += 0.20 * float(crit_dmg_lv)
 	if strength_lv > 0:
-		player.blade_strength_max *= 1.0 + 0.15 * float(strength_lv)
+		player.spirit_count += strength_lv
 	if leech_lv > 0:
 		player.lifesteal += 0.02 * float(leech_lv)
 	if size_lv > 0:
-		player.blade_size_mult *= 1.0 + 0.08 * float(size_lv)
+		player.orbit_damage_mult *= 1.0 + 0.01 * float(size_lv)
 	if dash_lv > 0:
 		player.dash_extra_max = mini(5, player.dash_extra_max + dash_lv)
 		player.dash_extra_charges = player.dash_extra_max
@@ -410,24 +437,37 @@ func apply_to_player(player) -> void:
 		player.dash_cd_mult *= pow(0.85, float(dash_cd_lv))
 	if spirit_lv > 0:
 		player.spirit_count += spirit_lv
+	if extra_spirit_lv > 0:
+		player.spirit_count += extra_spirit_lv
+	if pickup_lv > 0:
+		player.magnet_bonus_m += float(pickup_lv)
+	if rune_lv > 0:
+		player.rune_mark_enabled = true
+		player.rune_mark_damage_bonus = 0.10 * float(rune_lv)
 	if guard_lv > 0:
 		player.damage_reduction = minf(0.70, player.damage_reduction + 0.08 * float(guard_lv))
 	var wl := float(weapon_level - 1)
 	player.weapon_id = weapon_type
+	player.weapon_level = weapon_level
 	player.weapon_poison = false
+	player.weapon_fire = false
+	player.fire_mark_crit_bonus = 0.0
+	player.fire_mark_damage_bonus = 0.0
 	player.spirit_bounces = 0
 	match weapon_type:
 		"wind":
-			player.dash_spin_bonus = 0.5 * float(mini(5, weapon_level))
+			player.orbit_speed *= 1.0 + 0.20 * float(weapon_level)
 		"dragon":
 			player.blade_strength_max *= 2.0 + wl * 0.15
 		"fire":
-			player.spirit_damage_mult *= 2.0 + wl * 0.15
+			player.weapon_fire = true
+			player.fire_mark_crit_bonus = 0.01 * float(weapon_level)
+			player.fire_mark_damage_bonus = 0.30 * float(weapon_level)
 		"poison":
 			player.weapon_poison = true
 			player.weapon_poison_duration = 5.0 + wl * 0.5
 		"thunder":
-			player.spirit_bounces = mini(4, 2 + int(wl / 3.0))
+			player.spirit_bounces = mini(6, weapon_level)
 	player.hp = player.max_hp
 	for i in player.blade_strengths.size():
 		player.blade_strengths[i] = player.blade_strength_max
@@ -443,25 +483,23 @@ func apply_to_game(game) -> void:
 	match weapon_type:
 		"treasure":
 			game.spirit_stone_bonus += 0.20 + wl * 0.03
-		"fire":
-			game.blade_damage *= 2.0 + wl * 0.15
+			game.iron_drop_bonus += 0.02 * float(weapon_level)
+			game.demon_drop_bonus += 0.02 * float(weapon_level)
 	var orbit_strength_lv := talent_level("orbit_strength")
 	var boss_lv := talent_level("boss_damage")
-	var sword_drop_lv := talent_level("sword_drop")
 	var stone_lv := talent_level("spirit_stone")
 	var gold_lv := talent_level("gold_gain")
-	var xp_lv := talent_level("xp_gain")
 	var chest_lv := talent_level("chest_luck")
-	var gift_lv := talent_level("orbit_gift")
+	var auto_lv := talent_level("orbit_auto")
 	game.blade_damage *= 1.0 + 0.12 * float(orbit_strength_lv)
 	game.boss_damage_mult = 1.0 + 0.15 * float(boss_lv)
-	game.sword_drop_bonus = 0.03 * float(sword_drop_lv)
+	game.sword_drop_bonus = 0.0
 	game.spirit_stone_bonus += 0.05 * float(stone_lv)
 	game.gold_gain_mult = 1.0 + 0.20 * float(gold_lv)
-	game.xp_gain_mult = 1.0 + 0.15 * float(xp_lv)
+	game.xp_gain_mult = 1.0
 	game.chest_rate_mult = 0.80 if chest_lv > 0 else 1.0
 	game.extra_chests = chest_lv
-	game.orbit_gift_interval = maxf(1.0, 5.0 - 0.8 * float(gift_lv))
+	game.orbit_gift_interval = maxf(3.0, 8.0 - float(auto_lv))
 
 func save_state() -> void:
 	var data := {
@@ -470,6 +508,7 @@ func save_state() -> void:
 		"weapon_levels": weapon_levels, "blade_skin": blade_skin,
 		"tech_end_time": tech_end_time, "equipment": equipment,
 		"character_level": character_level, "realm": realm, "pills": pills,
+		"revive_pills": revive_pills,
 		"dungeon_stage": dungeon_stage, "talents": talents
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -517,6 +556,7 @@ func load_state() -> void:
 	character_level = maxi(1, int(parsed.get("character_level", 1)))
 	realm = maxi(0, int(parsed.get("realm", 0)))
 	pills = maxi(0, int(parsed.get("pills", 0)))
+	revive_pills = maxi(0, int(parsed.get("revive_pills", 0)))
 	dungeon_stage = maxi(1, int(parsed.get("dungeon_stage", 1)))
 	var saved_talents = parsed.get("talents", {})
 	if typeof(saved_talents) == TYPE_DICTIONARY:

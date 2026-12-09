@@ -38,13 +38,15 @@ func _ready() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
-	phase += delta
 	life -= delta
-	delay -= delta
-	position.y += sin(phase * 4.0) * 6.0 * delta
 	if life <= 0.0:
 		queue_free()
 		return
+	if not visible:
+		return
+	phase += delta
+	delay -= delta
+	position.y += sin(phase * 4.0) * 6.0 * delta
 	if delay > 0.0 or not is_instance_valid(game) or not is_instance_valid(game.player):
 		return
 	var target: Vector2 = game.player.global_position

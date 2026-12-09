@@ -1,12 +1,27 @@
 extends Node2D
 
-const TILE := 100.0
+const TILE := 200.0
+
+func cell_size() -> float:
+	return TILE
 
 var path: PackedVector2Array = PackedVector2Array()
 var half_width := 1200.0
 var seed := 1337
 var active := false
 var arenas: Array = []
+var square_mode := false
+var square_rect := Rect2()
+
+func setup_square(rect: Rect2, edge_seed := 1337) -> void:
+	square_mode = true
+	square_rect = rect
+	active = true
+	seed = edge_seed
+	path = PackedVector2Array([rect.position + rect.size * 0.5 - Vector2(1, 0), rect.position + rect.size * 0.5 + Vector2(1, 0)])
+	half_width = rect.size.x * 0.5
+	z_index = 100
+	queue_redraw()
 
 func setup(corridor_path: PackedVector2Array, width: float, edge_seed := 1337, arena_spots: Array = []) -> void:
 	path = corridor_path
@@ -39,6 +54,11 @@ func _hash(x: int, y: int) -> int:
 	return (n ^ (n >> 16)) & 0xFFFFFFFF
 
 func nearest_point(pos: Vector2) -> Vector2:
+	if square_mode:
+		return Vector2(
+			clampf(pos.x, square_rect.position.x, square_rect.end.x),
+			clampf(pos.y, square_rect.position.y, square_rect.end.y)
+		)
 	var best := path[0]
 	var best_d := INF
 	for i in range(path.size() - 1):
@@ -53,9 +73,81 @@ func nearest_point(pos: Vector2) -> Vector2:
 			best = p
 	return best
 
+func project_path(pos: Vector2) -> Dictionary:
+	var best := path[0]
+	var best_d := INF
+	var best_along := 0.0
+	var cumulative := 0.0
+	for i in range(path.size() - 1):
+		var a := path[i]
+		var b := path[i + 1]
+		var ab := b - a
+		var seg_len := maxf(0.001, ab.length())
+		var t := clampf((pos - a).dot(ab) / (seg_len * seg_len), 0.0, 1.0)
+		var p := a + ab * t
+		var d := pos.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = p
+			best_along = cumulative + t * seg_len
+		cumulative += seg_len
+	return {"point": best, "along": best_along}
+
+func line_clear(from: Vector2, to: Vector2) -> bool:
+	var length := from.distance_to(to)
+	var steps := maxi(2, int(ceil(length / 55.0)))
+	for i in range(1, steps):
+		var point := from.lerp(to, float(i) / float(steps))
+		if is_blocked_at(point, 14.0):
+			return false
+	return true
+
+func route_between(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	if not active:
+		result.append(to)
+		return result
+	if line_clear(from, to):
+		result.append(to)
+		return result
+	var a := project_path(from)
+	var b := project_path(to)
+	var start_along: float = a["along"]
+	var end_along: float = b["along"]
+	result.append(from)
+	if absf(end_along - start_along) > 18.0:
+		if start_along < end_along:
+			result.append(a["point"])
+			var cumulative := 0.0
+			for i in range(path.size() - 1):
+				cumulative += path[i].distance_to(path[i + 1])
+				if cumulative > start_along + 20.0 and cumulative < end_along - 20.0:
+					result.append(path[i + 1])
+			result.append(b["point"])
+		else:
+			result.append(a["point"])
+			var cumulative := 0.0
+			var lengths: Array[float] = []
+			for i in range(path.size() - 1):
+				lengths.append(path[i].distance_to(path[i + 1]))
+				cumulative += lengths[i]
+			var remaining := cumulative
+			for i in range(path.size() - 2, -1, -1):
+				if remaining < start_along - 20.0 and remaining > end_along + 20.0:
+					result.append(path[i])
+				remaining -= lengths[i]
+			result.append(b["point"])
+	result.append(to)
+	return result
+
 func clamp_position(pos: Vector2) -> Vector2:
 	if not active:
 		return pos
+	if square_mode:
+		return Vector2(
+			clampf(pos.x, square_rect.position.x + 34.0, square_rect.end.x - 34.0),
+			clampf(pos.y, square_rect.position.y + 34.0, square_rect.end.y - 34.0)
+		)
 	var p := nearest_point(pos)
 	var delta := pos - p
 	var limit := half_width_at(pos) - 34.0
@@ -73,6 +165,11 @@ func clamp_position(pos: Vector2) -> Vector2:
 func constrain_position(pos: Vector2, radius: float) -> Vector2:
 	if not active:
 		return pos
+	if square_mode:
+		return Vector2(
+			clampf(pos.x, square_rect.position.x + radius + 4.0, square_rect.end.x - radius - 4.0),
+			clampf(pos.y, square_rect.position.y + radius + 4.0, square_rect.end.y - radius - 4.0)
+		)
 	var p := nearest_point(pos)
 	var delta := pos - p
 	var limit := maxf(8.0, half_width_at(pos) - radius - 4.0)
@@ -88,6 +185,11 @@ func constrain_position(pos: Vector2, radius: float) -> Vector2:
 func is_blocked_at(pos: Vector2, radius := 24.0) -> bool:
 	if not active:
 		return true
+	if square_mode:
+		for offset in [Vector2.ZERO, Vector2(radius, 0), Vector2(-radius, 0), Vector2(0, radius), Vector2(0, -radius)]:
+			if not square_rect.has_point(pos + offset):
+				return true
+		return false
 	for offset in [Vector2.ZERO, Vector2(radius, 0), Vector2(-radius, 0), Vector2(0, radius), Vector2(0, -radius)]:
 		var sample: Vector2 = pos + offset
 		var tx := floori(sample.x / TILE)
@@ -95,7 +197,7 @@ func is_blocked_at(pos: Vector2, radius := 24.0) -> bool:
 		var center := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
 		var p := nearest_point(center)
 		var dist := center.distance_to(p)
-		var noise := float(int(_hash(tx, ty) % 3) - 1) * 38.0
+		var noise := float(int(_hash(tx, ty) % 3) - 1) * 18.0
 		if dist > half_width_at(sample) + noise:
 			return true
 	return false
@@ -105,7 +207,19 @@ func _draw() -> void:
 		return
 	var cam := get_viewport().get_camera_2d()
 	var view := get_viewport_rect().size
-	var center := cam.get_screen_center_position() if cam else path[path.size() / 2]
+	var center := cam.get_screen_center_position() if cam else (square_rect.position + square_rect.size * 0.5 if square_mode else path[path.size() / 2])
+	var view_rect := Rect2(center - view * 0.5, view)
+	if square_mode:
+		var black := Color.BLACK
+		if view_rect.position.y < square_rect.position.y:
+			draw_rect(Rect2(view_rect.position, Vector2(view_rect.size.x, square_rect.position.y - view_rect.position.y)), black)
+		if view_rect.end.y > square_rect.end.y:
+			draw_rect(Rect2(Vector2(view_rect.position.x, square_rect.end.y), Vector2(view_rect.size.x, view_rect.end.y - square_rect.end.y)), black)
+		if view_rect.position.x < square_rect.position.x:
+			draw_rect(Rect2(Vector2(view_rect.position.x, square_rect.position.y), Vector2(square_rect.position.x - view_rect.position.x, square_rect.size.y)), black)
+		if view_rect.end.x > square_rect.end.x:
+			draw_rect(Rect2(Vector2(square_rect.end.x, square_rect.position.y), Vector2(view_rect.end.x - square_rect.end.x, square_rect.size.y)), black)
+		return
 	var start_x := floori((center.x - view.x * 0.5 - TILE) / TILE)
 	var end_x := ceili((center.x + view.x * 0.5 + TILE) / TILE)
 	var start_y := floori((center.y - view.y * 0.5 - TILE) / TILE)
@@ -115,7 +229,7 @@ func _draw() -> void:
 			var center_tile := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
 			var p := nearest_point(center_tile)
 			var dist := center_tile.distance_to(p)
-			var noise := float(int(_hash(tx, ty) % 3) - 1) * 38.0
+			var noise := float(int(_hash(tx, ty) % 3) - 1) * 18.0
 			var edge := half_width_at(center_tile) + noise
 			if dist > edge:
 				draw_rect(Rect2(tx * TILE, ty * TILE, TILE + 1.0, TILE + 1.0), Color.BLACK)

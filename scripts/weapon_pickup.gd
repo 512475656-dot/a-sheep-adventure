@@ -12,6 +12,7 @@ var toss_velocity := Vector2.ZERO
 var toss_time := 0.0
 var spin_speed := 1.6
 var spin_dir := 1.0
+var life := 45.0
 
 func setup(owner_game: Node, player: EmberPlayer, color: Color, delay := 0.0, toss := Vector2.ZERO) -> void:
 	game = owner_game
@@ -46,6 +47,12 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if collected:
 		return
+	life -= delta
+	if life <= 0.0:
+		queue_free()
+		return
+	if not visible:
+		return
 	phase += delta
 	if is_instance_valid(sprite):
 		spin_speed = move_toward(spin_speed, 1.6, delta * 18.0)
@@ -71,7 +78,8 @@ func _physics_process(delta: float) -> void:
 				collector = target
 				best_distance = player_distance
 				chosen_range = player_range
-		for enemy_node in game.enemies.get_children():
+		var rival_scan: Array = game.competitive_rivals if game.competitive_mode else game.enemies.get_children()
+		for enemy_node in rival_scan:
 			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
 				continue
 			var enemy := enemy_node as EmberEnemy

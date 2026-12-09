@@ -18,16 +18,22 @@ const STATUE := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0019.png")
 const FORGE_FLOOR := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0001.png")
 const FORGE_FLOOR_ALT := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0000.png")
 const CORE := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0082.png")
+const CHAPTER_TINTS := [
+	Color("#b08a6d"), Color("#8fa6b8"), Color("#86a77a"),
+	Color("#b37a60"), Color("#8d7aa8")
+]
 
 const TILE := 80.0
 
 var world_seed := 9137
 var region_pixels := 48000.0
 var spawn_tile := Vector2i(600, 600)
+var chapter := 1
 
-func setup(region_size: float, spawn_origin := Vector2.ZERO) -> void:
+func setup(region_size: float, spawn_origin := Vector2.ZERO, chapter_index := 1) -> void:
 	region_pixels = maxf(TILE, region_size)
 	spawn_tile = Vector2i(floori(spawn_origin.x / TILE), floori(spawn_origin.y / TILE))
+	chapter = clampi(chapter_index, 1, 5)
 
 func _ready() -> void:
 	queue_redraw()
@@ -101,7 +107,9 @@ func draw_floor_tile(tx: int, ty: int, biome: int) -> void:
 		1:
 			var h := hash2(tx, ty, 2)
 			var texture := DUNGEON_FLOOR if (tx + ty) % 7 != 0 else DUNGEON_FLOOR_ALT
-			draw_texture_rect(texture, rect, false, Color("#b08a6d") if h % 3 != 0 else Color("#a07d63"))
+			var base_tint: Color = CHAPTER_TINTS[chapter - 1]
+			var floor_tint := base_tint if h % 3 != 0 else base_tint.darkened(0.10)
+			draw_texture_rect(texture, rect, false, floor_tint)
 			if tx % 5 == 0 or ty % 5 == 0:
 				draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE + TILE, ty * TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
 				draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE, ty * TILE + TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)

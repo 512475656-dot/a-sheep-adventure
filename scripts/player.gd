@@ -27,11 +27,17 @@ var magnet_bonus_m := 0.0
 var kill_damage_enabled := false
 var kill_spin_enabled := false
 var kill_speed_enabled := false
+var kill_damage_per_kill := 0.0
+var kill_spin_per_kill := 0.0
+var kill_speed_per_kill := 0.0
+var dash_thunder_power := 1
 var flame_talent := false
 var wind_talent := false
 var thunder_talent := false
 var crit_thunder_talent := false
 var spirit_thunder_talent := false
+var poison_thunder_talent := false
+var lightning_damage_mult := 1.0
 var dash_thunder_talent := false
 var level_damage_mult := 1.0
 var pierce := 0
@@ -41,11 +47,16 @@ var damage_reduction := 0.0
 var dash_spin_bonus := 0.0
 var weapon_id := ""
 var weapon_poison := false
+var weapon_fire := false
+var weapon_level := 1
+var fire_mark_crit_bonus := 0.0
+var fire_mark_damage_bonus := 0.0
 var weapon_poison_duration := 5.0
 var spirit_bounces := 0
 var orbit_count := 2
 var orbit_rings := 1
 var orbit_range_stacks := 0
+var orbit_radius_stacks := 0
 var orbit_range_mult := 1.0
 var blade_strength_max := 30.0
 var blade_strengths: Array[float] = []
@@ -57,12 +68,14 @@ var spirit_timer := 1.5
 var spirit_damage_mult := 1.0
 var blade_knockback := 0.0
 const SPIRIT_BASE_DAMAGE := 24.0
+const RUNE_MAX_CHARGE := 1.0
 const HERO_TEXTURE = preload("res://assets/player/hero.png")
 const BLADES_PER_RING := [20, 30]
 const BLADE_VISUAL_CAP := 3.05
 const BLADE_BASE_SCALE := 0.8712
 const MAX_BLADES := 180
 var alive := true
+var in_grass := false
 var invulnerable := 0.0
 var dash_cd := 0.0
 var dash_extra_max := 0
@@ -74,6 +87,14 @@ var dash_distance_stacks := 0
 var dash_afterimage_timer := 0.0
 var ability_cd := 0.0
 var attack_cd := 0.0
+var charging := false
+var charge_time := 0.0
+var rune_charges := 2
+var rune_max_charges := 2
+var rune_recharge := 0.0
+var rune_poison_mode := false
+var rune_mark_enabled := false
+var rune_mark_damage_bonus := 0.0
 var dash_time := 0.0
 var dash_dir := Vector2.RIGHT
 var aim_dir := Vector2.RIGHT
@@ -91,6 +112,7 @@ var blade_texture: Texture2D
 var orbit_weapon_id := "thunder"
 var orbit_weapon_name := "雷鸣剑"
 var orbit_weapon_tint := Color("#7fc8ff")
+var blade_rotation_offset := PI * 0.25
 var glow_phase := 0.0
 var current_slot := 0
 var weapons: Array[WeaponData] = []
@@ -189,36 +211,43 @@ func set_orbit_weapon(id: String) -> void:
 			orbit_weapon_name = "灼焰剑"
 			orbit_weapon_tint = Color("#ff7048")
 			blade_texture = load("res://tiles/long_sword_01.png")
+			blade_rotation_offset = PI * 0.25
 		"wind":
 			orbit_weapon_id = "wind"
-			orbit_weapon_name = "风卷剑"
-			orbit_weapon_tint = Color("#7fe6b0")
-			blade_texture = load("res://tiles/naginata_01.png")
+			orbit_weapon_name = "风剑"
+			orbit_weapon_tint = Color.WHITE
+			blade_texture = load("res://tiles/weapons/ink_verdant_blade.png")
+			blade_rotation_offset = PI * 0.5
 		"thunder":
 			orbit_weapon_id = "thunder"
-			orbit_weapon_name = "雷鸣剑"
-			orbit_weapon_tint = Color("#7fc8ff")
-			blade_texture = load("res://tiles/tanto_01.png")
+			orbit_weapon_name = "雷剑"
+			orbit_weapon_tint = Color.WHITE
+			blade_texture = load("res://tiles/weapons/lei.png")
+			blade_rotation_offset = PI * 0.5
 		"dragon":
 			orbit_weapon_id = "dragon"
 			orbit_weapon_name = "青龙刀"
-			orbit_weapon_tint = Color("#5fe0b0")
-			blade_texture = load("res://tiles/long_sword_01.png")
+			orbit_weapon_tint = Color.WHITE
+			blade_texture = load("res://tiles/weapons/ink_blood_blade.png")
+			blade_rotation_offset = PI * 0.5
 		"fire":
 			orbit_weapon_id = "fire"
 			orbit_weapon_name = "火剑"
-			orbit_weapon_tint = Color("#ff7048")
-			blade_texture = load("res://tiles/long_sword_01.png")
+			orbit_weapon_tint = Color.WHITE
+			blade_texture = load("res://tiles/weapons/ink_flame_blade.png")
+			blade_rotation_offset = PI * 0.5
 		"poison":
 			orbit_weapon_id = "poison"
 			orbit_weapon_name = "毒剑"
-			orbit_weapon_tint = Color("#8ee36b")
-			blade_texture = load("res://tiles/naginata_01.png")
+			orbit_weapon_tint = Color.WHITE
+			blade_texture = load("res://tiles/weapons/ink_thorn_blade.png")
+			blade_rotation_offset = PI * 0.5
 		_:
 			orbit_weapon_id = "default"
-			orbit_weapon_name = "余烬短剑"
-			orbit_weapon_tint = Color("#f0bd63")
-			blade_texture = load("res://tiles/short_sword_01.png")
+			orbit_weapon_name = "多宝"
+			orbit_weapon_tint = Color.WHITE
+			blade_texture = load("res://tiles/weapons/ink_obsidian_blade.png")
+			blade_rotation_offset = PI * 0.5
 	for blade in blade_sprites:
 		if is_instance_valid(blade):
 			blade.texture = blade_texture
@@ -243,6 +272,8 @@ func max_blades() -> int:
 	return total
 
 func ring_capacity(ring: int) -> int:
+	if is_instance_valid(game) and game.competitive_mode:
+		return 80
 	var base := int(BLADES_PER_RING[clampi(ring, 0, BLADES_PER_RING.size() - 1)])
 	return ceili(float(base) * orbit_range_mult)
 
@@ -257,11 +288,11 @@ func blade_visual_scale() -> float:
 
 func register_kill() -> void:
 	if kill_damage_enabled:
-		damage_multiplier *= 1.001
+		damage_multiplier *= 1.0 + kill_damage_per_kill
 	if kill_spin_enabled:
-		orbit_speed *= 1.001
+		orbit_speed *= 1.0 + kill_spin_per_kill
 	if kill_speed_enabled:
-		speed *= 1.001
+		speed *= 1.0 + kill_speed_per_kill
 
 func remove_blades(amount: int) -> int:
 	var lost := mini(amount, orbit_count)
@@ -307,7 +338,10 @@ func has_blades() -> bool:
 	return orbit_count > 0
 
 func ring_radius(ring: int) -> float:
-	return (orbit_radius - 22.0 + ring * 34.0) * orbit_range_mult
+	var radius := (orbit_radius - 22.0 + ring * 34.0) * orbit_range_mult
+	if is_instance_valid(game) and game.competitive_mode and orbit_count > 20:
+		radius += float(orbit_count - 20) * 2.8
+	return radius
 
 func blade_ring(index: int) -> int:
 	var start := 0
@@ -367,6 +401,12 @@ func _physics_process(delta: float) -> void:
 		dash_extra_charges = dash_extra_max
 	ability_cd = maxf(0.0, ability_cd - delta)
 	attack_cd = maxf(0.0, attack_cd - delta)
+	if rune_charges < rune_max_charges:
+		rune_recharge = maxf(0.0, rune_recharge - delta)
+		if rune_recharge <= 0.0:
+			rune_charges += 1
+			if rune_charges < rune_max_charges:
+				rune_recharge = 5.0
 	glow_phase += delta
 	update_hit_feedback(delta)
 	if sword_spirit_unlocked:
@@ -392,7 +432,7 @@ func _physics_process(delta: float) -> void:
 			if dash_afterimage_timer <= 0.0:
 				dash_afterimage_timer = 0.035
 				spawn_dash_afterimage()
-		velocity = dash_dir * 648.0 * dash_speed_mult
+		velocity = dash_dir * 780.0 * dash_speed_mult
 		move_and_slide()
 		update_blades()
 		queue_redraw()
@@ -401,9 +441,20 @@ func _physics_process(delta: float) -> void:
 	var mouse_delta := get_global_mouse_position() - global_position
 	if mouse_delta.length() > 5:
 		aim_dir = mouse_delta.normalized()
+	if Input.is_action_just_pressed("shoot") and rune_charges > 0:
+		charging = true
+		charge_time = 0.0
+	if charging:
+		charge_time = minf(RUNE_MAX_CHARGE, charge_time + delta)
+		if Input.is_action_just_released("shoot"):
+			charging = false
+			if rune_charges > 0:
+				rune_charges -= 1
+				rune_recharge = 5.0
+				game.cast_rune_spell(global_position, aim_dir, rune_poison_mode, rune_range_ratio())
 	if Input.is_action_just_pressed("dash") and (dash_cd <= 0.0 or dash_extra_charges > 0):
 		dash_dir = movement.normalized() if movement.length() > 0.1 else aim_dir
-		dash_time = 0.16
+		dash_time = 0.20
 		if dash_cd <= 0.0:
 			dash_cd = DASH_BASE_CD * dash_cd_mult
 		else:
@@ -439,6 +490,9 @@ func spawn_dash_afterimage() -> void:
 	ghost.setup(global_position, HERO_TEXTURE, body_sprite.flip_h, body_sprite.scale, Color(0.4, 0.95, 0.9, 0.45))
 	game.effects.add_child(ghost)
 
+func rune_range_ratio() -> float:
+	return clampf(charge_time / RUNE_MAX_CHARGE, 0.15, 1.0)
+
 func get_ability_ratio() -> float:
 	return clampf(1.0 - ability_cd / ABILITY_BASE_CD, 0.0, 1.0)
 
@@ -459,7 +513,7 @@ func update_blades() -> void:
 		var slot := blade_slot_in_ring(i)
 		var angle := orbit_angle + TAU * slot / count + ring * PI / count
 		blade.position = Vector2.RIGHT.rotated(angle) * ring_radius(ring)
-		blade.rotation = angle + PI * 0.25
+		blade.rotation = angle + blade_rotation_offset
 		var ratio := 1.0
 		if i < blade_strengths.size():
 			ratio = clampf(blade_strengths[i] / blade_strength_max, 0.0, 1.0)
@@ -478,6 +532,8 @@ func attack() -> void:
 		game.spawn_burst(global_position + aim_dir * 20.0, weapon.tint, 4)
 
 func apply_impact_knockback(direction: Vector2, strength := 230.0) -> void:
+	if is_instance_valid(game) and game.competitive_mode:
+		return
 	if alive and direction.length_squared() > 0.01:
 		knockback = direction.normalized() * strength
 
@@ -493,7 +549,7 @@ func take_damage(amount: float, source := Vector2.INF) -> void:
 	hp = maxf(0.0, hp - amount * (1.0 - clampf(damage_reduction, 0.0, 0.8)))
 	invulnerable = 0.52
 	flash_time = 0.22
-	if source != Vector2.INF and source.distance_to(global_position) > 1.0:
+	if source != Vector2.INF and source.distance_to(global_position) > 1.0 and not (is_instance_valid(game) and game.competitive_mode):
 		knockback = (global_position - source).normalized() * 430.0
 	hp_changed.emit(hp, max_hp)
 	game.hit_flash(global_position, Color("#ff6b4d"))
@@ -505,6 +561,14 @@ func take_damage(amount: float, source := Vector2.INF) -> void:
 func heal(amount: float) -> void:
 	hp = minf(max_hp, hp + amount)
 	hp_changed.emit(hp, max_hp)
+
+func revive(hp_ratio := 0.5) -> void:
+	alive = true
+	hp = maxf(1.0, max_hp * clampf(hp_ratio, 0.1, 1.0))
+	invulnerable = 3.0
+	flash_time = 0.3
+	hp_changed.emit(hp, max_hp)
+	queue_redraw()
 
 func apply_level_bonus() -> void:
 	level_damage_mult *= 1.05
@@ -570,10 +634,13 @@ func apply_upgrade(id: String, power := 1) -> void:
 			magnet_bonus_m += 1.0 * q
 		"kill_damage":
 			kill_damage_enabled = true
+			kill_damage_per_kill = maxf(kill_damage_per_kill, 0.001 * q)
 		"kill_spin":
 			kill_spin_enabled = true
+			kill_spin_per_kill = maxf(kill_spin_per_kill, 0.001 * q)
 		"kill_speed":
 			kill_speed_enabled = true
+			kill_speed_per_kill = maxf(kill_speed_per_kill, 0.001 * q)
 		"flame_talent":
 			flame_talent = true
 		"wind_talent":
@@ -584,8 +651,17 @@ func apply_upgrade(id: String, power := 1) -> void:
 			crit_thunder_talent = true
 		"spirit_thunder":
 			spirit_thunder_talent = true
+		"poison_thunder":
+			poison_thunder_talent = true
+		"poison_gas":
+			rune_poison_mode = true
+		"thunder_bounce":
+			spirit_bounces = mini(6, spirit_bounces + maxi(1, power))
+		"thunder_power":
+			lightning_damage_mult *= 1.0 + 0.25 * maxi(1, power)
 		"dash_thunder":
 			dash_thunder_talent = true
+			dash_thunder_power = maxi(dash_thunder_power, maxi(1, power))
 		"dash_charge":
 			dash_extra_max = mini(5, dash_extra_max + maxi(1, power))
 			dash_extra_charges = dash_extra_max
@@ -598,6 +674,8 @@ func apply_upgrade(id: String, power := 1) -> void:
 		"dash_distance":
 			dash_distance_stacks = mini(5, dash_distance_stacks + maxi(1, power))
 			dash_speed_mult = 1.0 + dash_distance_stacks * 0.10
+		"dash_spin":
+			dash_spin_bonus = maxf(dash_spin_bonus, q)
 		"spin":
 			orbit_speed *= 1.0 + 0.25 * q
 		"leech":
@@ -621,7 +699,12 @@ func apply_upgrade(id: String, power := 1) -> void:
 			blades_changed.emit(orbit_count, orbit_rings)
 		"orbit_range":
 			orbit_range_stacks = mini(5, orbit_range_stacks + maxi(1, power))
-			orbit_range_mult = 1.0 + orbit_range_stacks * 0.05
+			orbit_range_mult *= 1.0 + 0.20 * q
+			blades_changed.emit(orbit_count, orbit_rings)
+			queue_redraw()
+		"orbit_radius":
+			orbit_radius_stacks = mini(5, orbit_radius_stacks + 1)
+			orbit_range_mult *= 1.0 + 0.20 * q
 			blades_changed.emit(orbit_count, orbit_rings)
 			queue_redraw()
 		"spirit_rate":
@@ -629,6 +712,11 @@ func apply_upgrade(id: String, power := 1) -> void:
 			spirit_changed.emit(spirit_count, spirit_interval)
 		"spirit_power":
 			spirit_damage_mult *= 1.0 + 0.3 * q
+		"spirit_more":
+			spirit_count += 2 * maxi(1, power)
+			spirit_changed.emit(spirit_count, spirit_interval)
+		"spirit_bounce":
+			spirit_bounces = mini(6, spirit_bounces + maxi(1, power))
 		"impact":
 			blade_knockback = 26.0 + 6.0 * (q - 1.0)
 		"hunter":
@@ -640,6 +728,35 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 18 + sin(glow_phase * 5.0) * 1.5, Color(c, 0.12))
 	draw_arc(Vector2.ZERO, 17, 0, TAU, 24, Color(c, 0.45), 2)
 	draw_line(Vector2.ZERO, aim_dir * 27, Color(orbit_weapon_tint, 0.55), 2)
+	if charging:
+		var indicator_radius := maxf(96.0, ring_radius(maxi(0, orbit_rings - 1)) + 42.0)
+		var center := aim_dir * indicator_radius
+		var side := aim_dir.orthogonal()
+		var charge_color := Color("#73f2a0") if rune_poison_mode else Color("#79e9ff")
+		var triangle := PackedVector2Array([
+			center + aim_dir * 24.0,
+			center - side * 17.0 - aim_dir * 8.0,
+			center + side * 17.0 - aim_dir * 8.0
+		])
+		draw_colored_polygon(triangle, Color(charge_color, 0.20))
+		draw_polyline(PackedVector2Array([triangle[0], triangle[1], triangle[2], triangle[0]]), Color(charge_color, 0.95), 3.0)
+		draw_arc(center, 31.0, 0, TAU, 28, Color(charge_color, 0.35), 2.0)
+		if rune_poison_mode:
+			var poison_target := get_global_mouse_position() - global_position
+			var max_place := 480.0 * rune_range_ratio()
+			if poison_target.length() > max_place:
+				poison_target = poison_target.normalized() * max_place
+			draw_circle(poison_target, 118.0, Color(0.18, 0.82, 0.30, 0.12))
+			draw_circle(poison_target, 88.0, Color(0.28, 0.95, 0.38, 0.10))
+			draw_arc(poison_target, 118.0, 0, TAU, 44, Color(0.38, 0.98, 0.45, 0.65), 2.5)
+			for i in 7:
+				var a := glow_phase * 1.2 + TAU * float(i) / 7.0
+				var p := poison_target + Vector2.RIGHT.rotated(a) * (38.0 + float(i % 3) * 18.0)
+				draw_circle(p, 7.0 + sin(glow_phase * 4.0 + i) * 2.0, Color(0.40, 1.0, 0.48, 0.28))
+		else:
+			var charge_range := lerpf(192.0, 960.0, rune_range_ratio())
+			draw_line(Vector2.ZERO, aim_dir * charge_range, Color(charge_color, 0.18), 2.0)
+			draw_arc(aim_dir * charge_range, 12.0, 0, TAU, 20, Color(charge_color, 0.45), 1.5)
 	for ring in orbit_rings:
 		draw_arc(Vector2.ZERO, ring_radius(ring), 0, TAU, 48, Color(0.94, 0.74, 0.39, 0.10 - ring * 0.02), 1.4)
 	var effect_radius := ring_radius(0)
@@ -653,9 +770,17 @@ func _draw() -> void:
 			draw_circle(p, 1.2 + flicker * 1.4, Color(1.0, 0.85, 0.40, 0.65 * flicker))
 	if wind_talent:
 		var start := orbit_angle * 1.6
-		draw_arc(Vector2.ZERO, effect_radius + 32.0, start, start + PI * 1.35, 40, Color(0.45, 0.95, 0.72, 0.40), 3.0)
-		draw_arc(Vector2.ZERO, effect_radius + 22.0, -start, -start + PI * 1.0, 32, Color(0.75, 1.0, 0.9, 0.30), 2.0)
-		draw_arc(Vector2.ZERO, effect_radius + 42.0, start + PI * 0.4, start + PI * 1.1, 28, Color(0.55, 1.0, 0.82, 0.18), 1.5)
+		for ring in 3:
+			var rr := effect_radius + 18.0 + ring * 12.0
+			var spin := start + ring * 1.1
+			draw_arc(Vector2.ZERO, rr, spin, spin + PI * 1.45, 40, Color(0.45, 0.95, 0.72, 0.34 - ring * 0.06), 2.5)
+			draw_arc(Vector2.ZERO, rr - 6.0, -spin * 1.2, -spin * 1.2 + PI * 0.9, 28, Color(0.82, 1.0, 0.92, 0.24 - ring * 0.04), 1.5)
+		for i in 8:
+			var a := -glow_phase * 3.0 + TAU * float(i) / 8.0
+			var dist := effect_radius + 28.0 + 12.0 * sin(glow_phase * 4.0 + i)
+			var p := Vector2.RIGHT.rotated(a) * dist
+			draw_line(p, p + Vector2.RIGHT.rotated(a + PI * 0.5) * 9.0, Color(0.72, 1.0, 0.86, 0.40), 2.0)
+			draw_circle(p, 2.0, Color(0.9, 1.0, 0.96, 0.55))
 	if thunder_talent:
 		for i in 8:
 			var a := orbit_angle * 0.8 + TAU * i / 8.0
