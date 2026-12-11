@@ -1,0 +1,21 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rain_weather.gd" id="1_rain"]
+
+[node name="RainWeather" type="CanvasLayer"]
+script = ExtResource("1_rain")
+rain_thickness = 0.075
+rain_density = 0.8
+rain_angle_degrees = 18.0
+rain_length = 0.75
+rain_brightness = 1.0
+rain_color = Color(0.65, 0.82, 0.95, 0.8)
+puddle_scale = 110.0
+reflection_strength = 1.0
+shape_variation = 0.3
+size_random = 0.55
+puddle_brightness = 1.0
+ripple_strength = 1.0
+ripple_size = 1.0
+water_color = Color(0.01, 0.07, 0.32, 1)
+rim_color = Color(0.3, 0.62, 0.72, 1)

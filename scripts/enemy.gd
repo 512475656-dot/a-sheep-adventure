@@ -22,6 +22,10 @@ var patrol_timer := 0.0
 var aggro_memory := 0.0
 var aggro_cooldown := 0.0
 var aggro_active := false
+var alert_timer := 0.0
+var alert_active := false
+var observe_timer := 0.0
+var alert_proximity := 0.0
 var marked_time := 0.0
 const AGGRO_TIME := 25.0
 const AGGRO_COOLDOWN := 6.0
@@ -35,17 +39,24 @@ var poison_damage := 0.0
 var path_route: PackedVector2Array = PackedVector2Array()
 var path_route_timer := 0.0
 var path_route_index := 0
+var stuck_time := 0.0
 var mouse_variant := false
 var mouse_dash_cd := 1.5
 var mouse_dash_time := 0.0
 var mouse_windup := 0.0
 var mouse_hold := false
+var mouse_facing_sign := 0
+var mouse_facing_candidate := 0
+var mouse_facing_candidate_time := 0.0
 var mouse_dash_dir := Vector2.ZERO
 var elite := false
 var boss := false
 var boss_tier := 1
 var boss_scale := 1.0
 var boss_dash_cd := 3.0
+var boss_volley_left := 0
+var boss_volley_timer := 0.0
+var boss_volley_interval := 1.4
 var boss_dash_time := 0.0
 var boss_dash_duration := 0.35
 var boss_dash_distance := 399.0
@@ -77,8 +88,16 @@ var rival_avoid_target: Node2D
 var rival_chest_target: Node2D
 var rival_chest_cd := 0.0
 var rival_sword_ids: Array[int] = []
+var rival_sep_cache := Vector2.ZERO
+var rival_sep_timer := 0.0
+var knockback_velocity := Vector2.ZERO
 var rival_sword_launch_cd := 0.0
+var rival_pickup_target: Node2D
+var rival_pickup_lock := 0.0
 var rival_retarget := 0.0
+var rival_dash_time := 0.0
+var rival_dash_cd := 1.5
+var rival_dash_dir := Vector2.ZERO
 var rival_talents: Array[String] = []
 var rival_blade_scale := 1.0
 var rival_blade_size_stacks := 0
@@ -111,7 +130,7 @@ func setup(owner_game: Node, player: EmberPlayer, enemy_kind: String, difficulty
 		"chaser": max_hp = 36; speed = 118; damage = 9; xp_value = 7
 		"shooter": max_hp = 48; speed = 74; damage = 8; xp_value = 10
 		"tank": max_hp = 105; speed = 62; damage = 16; xp_value = 16
-		"rival": max_hp = 140; speed = 96; damage = 11; xp_value = 28
+		"rival": max_hp = 140; speed = 255; damage = 11; xp_value = 28
 		"boss": max_hp = 1150; speed = 56; damage = 18; xp_value = 120; boss = true
 	if kind == "rival":
 		var power := clampf(difficulty, 1.0, 8.0)
@@ -136,6 +155,7 @@ func setup(owner_game: Node, player: EmberPlayer, enemy_kind: String, difficulty
 	if kind == "rival":
 		max_hp *= 2.0
 		damage *= 2.0
+		rival_tracking_unlocked = true
 		_apply_rival_talents()
 		var rival_weapon_paths := [
 			"res://tiles/weapons/ink_obsidian_blade.png",
@@ -250,7 +270,8 @@ func mark_attacker(attacker: Node2D) -> void:
 		last_attacker = attacker
 
 func _ready() -> void:
-	collision_layer = 4; collision_mask = 4
+	collision_layer = 4; collision_mask = 0
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var shape := CollisionShape2D.new(); var circle := CircleShape2D.new(); circle.radius = 34.0 * boss_scale if boss else (16 if kind == "tank" else 12); shape.shape = circle; add_child(shape)
 	sprite = Sprite2D.new()
 	var level_sets := [
@@ -284,6 +305,17 @@ func _ready() -> void:
 		else:
 			set_index = clampi(game.level_id, 0, level_sets.size() - 1)
 	var file: String = boss_files[(run_level - 1) % boss_files.size()] if boss else level_sets[set_index].get(kind, "tile_0120.png")
+	var chapter_one: bool = is_instance_valid(game) and game.dungeon_mode and run_level <= 6
+	var desert_sets := [
+		{"chaser":"tile_0120.png", "shooter":"mouse.png", "tank":"tile_0110.png", "boss":"tile_0124.png", "rival":"tile_0108.png"},
+		{"chaser":"tile_0121.png", "shooter":"tile_0109.png", "tank":"tile_0112.png", "boss":"tile_0111.png", "rival":"tile_0110.png"},
+		{"chaser":"tile_0108.png", "shooter":"mouse.png", "tank":"tile_0123.png", "boss":"tile_0122.png", "rival":"tile_0121.png"},
+		{"chaser":"tile_0110.png", "shooter":"tile_0112.png", "tank":"tile_0124.png", "boss":"tile_0109.png", "rival":"tile_0123.png"},
+		{"chaser":"tile_0122.png", "shooter":"mouse.png", "tank":"tile_0111.png", "boss":"tile_0120.png", "rival":"tile_0112.png"},
+		{"chaser":"tile_0109.png", "shooter":"tile_0108.png", "tank":"tile_0121.png", "boss":"tile_0123.png", "rival":"tile_0120.png"},
+	]
+	if chapter_one:
+		file = desert_sets[(run_level - 1) % desert_sets.size()].get(kind, file)
 	var is_mouse := file == "mouse.png"
 	mouse_variant = is_mouse
 	if mouse_variant:
@@ -295,6 +327,12 @@ func _ready() -> void:
 	if tex:
 		sprite.texture = tex
 		sprite.scale = Vector2(1.05, 1.05) if is_mouse else (Vector2(4.2, 4.2) * boss_scale if boss else Vector2(2.4, 2.4))
+	if chapter_one:
+		var desert_tints := [
+			Color(1.0, 0.96, 0.82), Color(1.0, 0.86, 0.76), Color(0.88, 0.96, 0.82),
+			Color(0.82, 0.90, 1.0), Color(0.92, 0.84, 1.0), Color(1.0, 0.88, 0.68)
+		]
+		sprite.modulate = desert_tints[(run_level - 1) % desert_tints.size()]
 	if boss:
 		var companion_file: String = boss_companions[(run_level - 1) % boss_companions.size()]
 		if companion_file != "":
@@ -343,11 +381,22 @@ func update_hit_feedback(delta: float) -> void:
 		if flash_sprite:
 			flash_sprite.visible = false
 
+func _fire_boss_radial_volley() -> void:
+	if not is_instance_valid(game):
+		return
+	var count := mini(14, (10 if hp > max_hp * 0.5 else 16) + boss_tier * 2)
+	for i in count:
+		game.spawn_enemy_projectile(global_position, Vector2.RIGHT.rotated(TAU * i / count + phase * 0.3), damage * 0.55, 210.0, enemy_level)
+	game.spawn_burst(global_position, Color("#ff7048"), 18)
+
 func _refresh_aggro() -> void:
 	if boss or kind == "rival":
 		aggro_active = true
 		return
 	aggro_active = true
+	alert_active = true
+	alert_timer = 1.0
+	observe_timer = 0.0
 	aggro_memory = AGGRO_TIME
 	aggro_cooldown = 0.0
 
@@ -359,19 +408,49 @@ func _collision_radius() -> float:
 func _set_facing(direction_x: float) -> void:
 	if not sprite:
 		return
-	if mouse_variant and absf(direction_x) < 0.12:
+	if mouse_variant:
+		if absf(direction_x) < 0.35:
+			mouse_facing_candidate_time = 0.0
+			return
+		var desired := 1 if direction_x > 0.0 else -1
+		if desired == mouse_facing_sign:
+			mouse_facing_candidate_time = 0.0
+			return
+		if desired != mouse_facing_candidate:
+			mouse_facing_candidate = desired
+			mouse_facing_candidate_time = 0.0
+		mouse_facing_candidate_time += get_physics_process_delta_time()
+		if mouse_facing_candidate_time >= 0.16:
+			mouse_facing_sign = desired
+			sprite.flip_h = desired > 0
+			if flash_sprite:
+				flash_sprite.flip_h = sprite.flip_h
 		return
-	sprite.flip_h = direction_x > 0.0 if mouse_variant else direction_x < 0.0
+	if absf(direction_x) < 0.18:
+		return
+	sprite.flip_h = direction_x < 0.0
 	if flash_sprite:
 		flash_sprite.flip_h = sprite.flip_h
 
 func _move_dungeon_safe() -> void:
+	var before := global_position
 	move_and_slide()
 	if is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
 		global_position = game.dungeon_mask.constrain_position(global_position, _collision_radius())
+	if velocity.length() > 1.0 and global_position.distance_to(before) < maxf(0.05, velocity.length() * get_physics_process_delta_time() * 0.25):
+		stuck_time += get_physics_process_delta_time()
+		if stuck_time >= 0.18:
+			stuck_time = 0.0
+			velocity = Vector2.ZERO
+			path_route_timer = 0.0
+	else:
+		stuck_time = 0.0
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target) or not target.alive: return
+	if knockback_velocity.length_squared() > 1.0:
+		global_position += knockback_velocity * delta
+		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, 1500.0 * delta)
 	update_hit_feedback(delta)
 	marked_time = maxf(0.0, marked_time - delta)
 	phase += delta; attack_cd=maxf(0,attack_cd-delta); ranged_cd=maxf(0,ranged_cd-delta); touch_cd=maxf(0,touch_cd-delta)
@@ -425,22 +504,26 @@ func _physics_process(delta: float) -> void:
 	if mouse_variant:
 		_set_facing(to_target.x)
 	var move_dir := dir
-	if game is Node and game.dungeon_mode and kind in ["chaser", "shooter", "tank", "boss", "rival"]:
+	var needs_path: bool = boss or kind == "rival" or (aggro_active and dist > 300.0)
+	if game is Node and game.dungeon_mode and needs_path and kind in ["chaser", "shooter", "tank", "boss", "rival"]:
 		path_route_timer -= delta
 		if path_route_timer <= 0.0:
-			path_route_timer = 0.45
+			path_route_timer = 0.35 if boss else 0.55
 			path_route = game.dungeon_mask.route_between(global_position, target.global_position)
 			path_route_index = 0
 		while path_route_index < path_route.size() and global_position.distance_to(path_route[path_route_index]) < 44.0:
 			path_route_index += 1
 		if path_route_index < path_route.size():
 			move_dir = (path_route[path_route_index] - global_position).normalized()
+	elif path_route.size() > 0:
+		path_route.clear()
+		path_route_index = 0
 	if not home_set:
 		home_position = global_position
 		patrol_target = home_position
 		patrol_timer = randf_range(0.8, 2.0)
 		home_set = true
-	var aggro_range := 10.0 * (float(game.get("pixels_per_meter")) if is_instance_valid(game) else 48.0)
+	var aggro_range := 6.6667 * (float(game.get("pixels_per_meter")) if is_instance_valid(game) else 48.0)
 	var leash_range := 1600.0
 	if boss:
 		leash_range = 1250.0
@@ -453,12 +536,29 @@ func _physics_process(delta: float) -> void:
 		aggro_active = false
 	if not persistent_aggro:
 		aggro_cooldown = maxf(0.0, aggro_cooldown - delta)
-		if aggro_active:
-			aggro_memory -= delta
-			if aggro_memory <= 0.0:
+		var in_aggro_range := not player_hidden and dist <= aggro_range and home_distance <= leash_range
+		if in_aggro_range:
+			if not alert_active:
+				alert_active = true
+				observe_timer = 1.0
+				aggro_active = false
+			alert_proximity = clampf(1.0 - dist / maxf(1.0, aggro_range), 0.0, 1.0)
+			alert_timer = 1.0
+			observe_timer = maxf(0.0, observe_timer - delta)
+		elif alert_active:
+			alert_timer = maxf(0.0, alert_timer - delta)
+			if alert_timer <= 0.0:
+				alert_active = false
+				observe_timer = 0.0
 				aggro_active = false
 				aggro_cooldown = AGGRO_COOLDOWN
-		if not player_hidden and not aggro_active and aggro_cooldown <= 0.0 and dist <= aggro_range and home_distance <= leash_range:
+		if alert_active and observe_timer > 0.0:
+			aggro_active = false
+			velocity = Vector2.ZERO
+			_set_facing(dir.x)
+			queue_redraw()
+			return
+		if alert_active:
 			aggro_active = true
 			aggro_memory = AGGRO_TIME
 	else:
@@ -474,7 +574,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		must_disengage = not aggro_active or home_distance > leash_range
 	if must_disengage:
-		if home_distance > leash_range or (not persistent_aggro and not aggro_active and home_distance > 70.0):
+		if home_distance > leash_range or (not persistent_aggro and not aggro_active and home_distance > 320.0):
 			if not persistent_aggro:
 				aggro_active = false
 			var home_dir := (home_position - global_position).normalized()
@@ -485,9 +585,16 @@ func _physics_process(delta: float) -> void:
 		if kind != "rival" and not boss:
 			patrol_timer -= delta
 			if patrol_timer <= 0.0 or global_position.distance_to(patrol_target) < 14.0:
-				patrol_timer = randf_range(1.6, 3.4)
-				var angle := randf() * TAU
-				patrol_target = home_position + Vector2.RIGHT.rotated(angle) * randf_range(45.0, 145.0)
+				patrol_timer = randf_range(4.0, 8.0)
+				var candidate := patrol_target
+				for attempt in 6:
+					var angle := randf() * TAU
+					candidate = home_position + Vector2.RIGHT.rotated(angle) * randf_range(90.0, 290.0)
+					if is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
+						candidate = game.dungeon_mask.constrain_position(candidate, _collision_radius() + 18.0)
+					if candidate.distance_to(global_position) > 50.0:
+						break
+				patrol_target = candidate
 			var patrol_dir := (patrol_target - global_position).normalized()
 			velocity = patrol_dir * speed * 0.35
 			_move_dungeon_safe()
@@ -538,6 +645,17 @@ func _physics_process(delta: float) -> void:
 		"rival":
 			rival_retarget -= delta
 			rival_chest_cd = maxf(0.0, rival_chest_cd - delta)
+			rival_pickup_lock = maxf(0.0, rival_pickup_lock - delta)
+			rival_dash_cd = maxf(0.0, rival_dash_cd - delta)
+			if rival_dash_time > 0.0:
+				rival_dash_time -= delta
+				velocity = rival_dash_dir * 620.0
+				_move_dungeon_safe()
+				_set_facing(rival_dash_dir.x)
+				return
+			if _rival_should_flee():
+				_rival_flee_from_player()
+				return
 			if rival_retarget <= 0.0:
 				rival_retarget = 0.70
 				rival_combat_target = null
@@ -582,7 +700,6 @@ func _physics_process(delta: float) -> void:
 									best_monster = other
 							rival_combat_target = best_monster
 					if rival_flee_timer > 0.0 and is_instance_valid(rival_flee_from):
-						rival_combat_target = rival_flee_from
 						rival_avoid_target = null
 			var move_target: Node2D = target
 			var avoiding := is_instance_valid(rival_avoid_target)
@@ -595,11 +712,16 @@ func _physics_process(delta: float) -> void:
 			var rival_dir := rival_delta.normalized()
 			if move_target == target and path_route_index < path_route.size():
 				rival_dir = move_dir
-			var pickup_target: Node2D = game.nearest_rival_pickup(global_position)
-			var focus_active: bool = game.competitive_mode and is_instance_valid(game.get_competitive_focus(self))
-			var prey_is_monster := rival_combat_target is EmberEnemy and (rival_combat_target as EmberEnemy).kind != "rival"
+			var pickup_target: Node2D = rival_pickup_target
+			if rival_pickup_lock <= 0.0 or not is_instance_valid(pickup_target):
+				pickup_target = game.nearest_rival_pickup(global_position)
+				rival_pickup_target = pickup_target
+				rival_pickup_lock = 0.55
+			var prey_is_monster := false
+			if is_instance_valid(rival_combat_target):
+				prey_is_monster = rival_combat_target is EmberEnemy and (rival_combat_target as EmberEnemy).kind != "rival"
 			var chest_priority := is_instance_valid(rival_chest_target) and (not is_instance_valid(rival_combat_target) or prey_is_monster)
-			if is_instance_valid(pickup_target) and not focus_active and global_position.distance_to(pickup_target.global_position) < 1400.0:
+			if is_instance_valid(pickup_target) and global_position.distance_to(pickup_target.global_position) < 1400.0:
 				move_target = pickup_target
 				rival_dir = (pickup_target.global_position - global_position).normalized()
 				velocity = rival_dir * speed
@@ -618,9 +740,13 @@ func _physics_process(delta: float) -> void:
 				velocity = rival_dir * speed if rival_dist > 64.0 else Vector2.ZERO
 			else:
 				velocity = (rival_dir if rival_dist > 340 else -rival_dir if rival_dist < 220 else rival_dir.orthogonal()) * speed
+			if rival_dash_cd <= 0.0 and global_position.distance_to(move_target.global_position) > 300.0:
+				rival_dash_dir = (move_target.global_position - global_position).normalized()
+				rival_dash_time = 0.22
+				rival_dash_cd = 3.2
 			var separation := rival_separation()
 			if separation.length() > 0.0:
-				velocity = (velocity + separation * 3.0).limit_length(speed)
+				velocity = (velocity + separation * 1.2).limit_length(speed)
 			if rival_tracking_unlocked and ranged_cd <= 0 and dist < 800.0:
 				ranged_cd = rival_interval
 				var targets: Array[Node2D] = game.hostile_sword_targets(global_position, get_instance_id(), 1200.0)
@@ -673,6 +799,14 @@ func _physics_process(delta: float) -> void:
 						rival_blade_cd = 0.65
 						break
 		"boss":
+			if game.competitive_mode:
+				var boss_pickup: Node2D = game.nearest_rival_pickup(global_position)
+				if is_instance_valid(boss_pickup) and global_position.distance_to(boss_pickup.global_position) < 1800.0:
+					var pickup_dir := (boss_pickup.global_position - global_position).normalized()
+					velocity = pickup_dir * speed
+					_move_dungeon_safe()
+					_set_facing(pickup_dir.x)
+					return
 			if sixth_skill_active:
 				sixth_skill_cd -= delta
 				if sixth_skill_cd <= 0.0 and dist < 760.0:
@@ -717,15 +851,25 @@ func _physics_process(delta: float) -> void:
 					boss_dash_dir = dir
 					boss_dash_hit_ids.clear()
 					game.spawn_burst(global_position, Color("#ffd45a"), 10)
-			if ranged_cd <= 0:
+			if boss_volley_left > 0:
+				boss_volley_timer -= delta
+				if boss_volley_timer <= 0.0:
+					_fire_boss_radial_volley()
+					boss_volley_left -= 1
+					boss_volley_timer = 0.18
+					if boss_volley_left <= 0:
+						var level_now := 1
+						if is_instance_valid(game):
+							level_now = maxi(1, int(game.run_level))
+						ranged_cd = maxf(1.0, 11.0 - float(level_now))
+			elif ranged_cd <= 0:
 				var volley_interval := 1.4 if hp > max_hp * 0.5 else 0.9
 				if is_instance_valid(game) and game.dungeon_mode and boss_tier >= 5:
 					volley_interval *= 1.25
-				ranged_cd = volley_interval
-				var count := mini(14, (10 if hp > max_hp * 0.5 else 16) + boss_tier * 2)
-				for i in count:
-					game.spawn_enemy_projectile(global_position, Vector2.RIGHT.rotated(TAU * i / count + phase * 0.3), damage * 0.55, 210.0, enemy_level)
-				game.spawn_burst(global_position, Color("#ff7048"), 18)
+				boss_volley_interval = volley_interval
+				boss_volley_left = 2
+				boss_volley_timer = 0.18
+				_fire_boss_radial_volley()
 			rival_blade_cd = maxf(0.0, rival_blade_cd - delta)
 			if rival_blade_cd <= 0.0 and is_instance_valid(target) and target.alive:
 				for i in rival_blades.size():
@@ -738,15 +882,15 @@ func _physics_process(delta: float) -> void:
 								boss_player_target.apply_impact_knockback(boss_player_target.global_position - global_position, 230.0)
 						rival_blade_cd = 0.75
 						break
-	if kind != "rival" and not boss and not mouse_variant and dist < 30.0:
-		velocity = -dir * speed * 0.85
+	if kind != "rival" and not boss and not mouse_variant and dist < 28.0:
+		velocity = -dir * speed * 0.55 if dist < 18.0 else Vector2.ZERO
 	_move_dungeon_safe()
 	if dist < (38.0 * boss_scale if boss else 32) and touch_cd <= 0:
 		touch_cd = 1.6 if kind == "rival" else 0.75
 		var contact_damage := damage * (rival_damage_mult * 0.65 if kind == "rival" else 1.0)
 		if boss and boss_dash_time > 0.0:
 			contact_damage *= boss_dash_damage_mult
-		target.take_damage(contact_damage, Vector2.INF)
+		target.take_damage(contact_damage, global_position)
 		_refresh_aggro()
 		if kind == "rival":
 			game.on_rival_contact()
@@ -809,9 +953,44 @@ func increase_rival_blade_size() -> void:
 func combat_power() -> float:
 	return rival_blade_count * rival_blade_scale * (1.0 + rival_talents.size() * 0.12) + max_hp * 0.25
 
+func _rival_should_flee() -> bool:
+	if kind != "rival" or not is_instance_valid(target):
+		return false
+	if not target is EmberPlayer or not target.alive:
+		return false
+	if global_position.distance_to(target.global_position) > 720.0:
+		return false
+	var player_power := target.orbit_count * 4.0 + target.max_hp * 0.2
+	if is_instance_valid(game):
+		player_power += game.run_upgrades.size() * 3.0
+	return player_power > combat_power() * 1.6
+
+func _rival_flee_from_player() -> void:
+	var threat: Node2D = target
+	var away := (global_position - threat.global_position)
+	if away.length_squared() < 1.0:
+		away = Vector2.RIGHT.rotated(randf_range(0.0, TAU))
+	away = away.normalized()
+	var pickup_target: Node2D = game.nearest_rival_pickup(global_position)
+	if is_instance_valid(pickup_target):
+		var current_threat_distance := global_position.distance_to(threat.global_position)
+		if pickup_target.global_position.distance_to(threat.global_position) > current_threat_distance + 80.0:
+			away = (pickup_target.global_position - global_position).normalized()
+	rival_flee_timer = 1.0
+	rival_flee_from = threat
+	rival_combat_target = null
+	velocity = away * speed
+	if rival_dash_cd <= 0.0 and global_position.distance_to(threat.global_position) < 420.0:
+		rival_dash_dir = away
+		rival_dash_time = 0.22
+		rival_dash_cd = 2.4
+	_move_dungeon_safe()
+	_set_facing(away.x)
+
 func _pick_competitive_prey() -> Node2D:
+	var need_blades: bool = rival_blade_count <= 0 and kind == "rival"
 	var focus: Node2D = game.get_competitive_focus(self)
-	if is_instance_valid(focus):
+	if is_instance_valid(focus) and not (need_blades and focus is EmberPlayer):
 		return focus
 	var best: Node2D = null
 	var best_score := -1.0e20
@@ -819,7 +998,7 @@ func _pick_competitive_prey() -> Node2D:
 	var fallback_distance := 1300.0 * 1300.0
 	var self_power := combat_power()
 	var candidates: Array[Node2D] = []
-	if is_instance_valid(target) and target is EmberPlayer and target.alive and not target.in_grass:
+	if not need_blades and is_instance_valid(target) and target is EmberPlayer and target.alive and not target.in_grass:
 		candidates.append(target)
 	for enemy_node in game.competitive_rivals:
 		if not is_instance_valid(enemy_node) or enemy_node == self or enemy_node.hp <= 0.0:
@@ -873,6 +1052,10 @@ func _pick_competitive_prey() -> Node2D:
 	return best_monster
 
 func rival_separation() -> Vector2:
+	if rival_sep_timer > 0.0:
+		rival_sep_timer -= get_physics_process_delta_time()
+		return rival_sep_cache
+	rival_sep_timer = 0.10
 	var push := Vector2.ZERO
 	var rivals: Array = game.competitive_rivals if is_instance_valid(game) and game.competitive_mode else game.enemies.get_children()
 	for enemy_node in rivals:
@@ -885,6 +1068,7 @@ func rival_separation() -> Vector2:
 		var distance := offset.length()
 		if distance > 0.1 and distance < 130.0:
 			push += offset.normalized() * ((130.0 - distance) / 130.0)
+	rival_sep_cache = push
 	return push
 
 func note_rival_hit(opponent: Node2D, amount: float) -> void:
@@ -896,7 +1080,7 @@ func note_rival_hit(opponent: Node2D, amount: float) -> void:
 func _update_rival_orbit_blades(delta: float) -> void:
 	if rival_blades.is_empty():
 		return
-	rival_orbit_angle = fmod(rival_orbit_angle + delta * (2.0 + rival_rings * 0.4) * rival_spin_mult, TAU)
+	rival_orbit_angle = fmod(rival_orbit_angle + delta * (4.5 + rival_rings * 0.6) * rival_spin_mult, TAU)
 	for i in rival_blades.size():
 		var ring := i % rival_rings
 		var ring_count := rival_ring_count(ring)
@@ -924,7 +1108,7 @@ func rival_ring_slot(index: int) -> int:
 	return slot
 
 func apply_knockback(force: Vector2) -> void:
-	global_position += force
+	knockback_velocity = (knockback_velocity + force * 3.0).limit_length(900.0)
 
 func enable_sixth_skill() -> void:
 	sixth_skill_active = true
@@ -1001,6 +1185,15 @@ func _draw() -> void:
 			var ring_radius := (48.0 + r * 28.0) * rival_range_mult + rival_orbit_bonus
 			draw_arc(Vector2.ZERO, ring_radius, 0, TAU, 64, Color(1.0, 0.82, 0.35, 0.42), 2.0)
 			draw_arc(Vector2.ZERO, ring_radius - 3.0, 0, TAU, 64, Color(1.0, 0.9, 0.55, 0.16), 1.0)
+	if alert_active and observe_timer > 0.0 and not boss and kind != "rival":
+		var alert_pulse := 0.5 + 0.5 * sin(phase * 12.0)
+		var alert_scale := 0.78 + alert_pulse * 0.44
+		var alert_size := int(25.0 * alert_scale)
+		var alert_pos := Vector2(0, -rad - 38.0 + sin(phase * 10.0) * 2.5)
+		var warn_color := Color("#ffd35a").lerp(Color("#ff2818"), alert_proximity)
+		draw_circle(alert_pos, 11.0 * alert_scale, Color(warn_color, 0.16 + alert_pulse * 0.14))
+		draw_string(ThemeDB.fallback_font, alert_pos + Vector2(-alert_size * 0.16 + 1, alert_size * 0.34 + 1), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, alert_size, Color(0.05, 0.02, 0.01, 0.95))
+		draw_string(ThemeDB.fallback_font, alert_pos + Vector2(-alert_size * 0.16, alert_size * 0.34), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, alert_size, warn_color)
 	if (elite or boss) and not mouse_variant:
 		draw_rect(Rect2(-rad, -rad-8, rad*2, 4), Color("#172126"))
 		draw_rect(Rect2(-rad, -rad-8, rad*2*clampf(hp/max_hp,0,1), 4), c)

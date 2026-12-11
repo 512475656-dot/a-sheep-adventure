@@ -41,6 +41,8 @@ func take_hit(amount: float, source_id: int) -> bool:
 	if hp <= 0.0:
 		if is_instance_valid(game):
 			game.spawn_burst(global_position, color, 7)
+			if not friendly and game.has_method("play_bullet_break"):
+				game.play_bullet_break(global_position)
 		queue_free()
 	return true
 

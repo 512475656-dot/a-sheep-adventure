@@ -2,6 +2,7 @@ extends Control
 
 signal enter_dungeon
 signal enter_competitive
+signal enter_online
 signal return_to_menu
 
 const CITY_BG := preload("res://assets/ui/city_background.png")
@@ -22,6 +23,8 @@ var city_bag_counts: Array[Label] = []
 var city_bag_gold: Label
 var dialog: Panel
 var toast_label: Label
+var city_hero: TextureRect
+var skin_buttons: Dictionary = {}
 var tech_check := 0.0
 
 func _ready() -> void:
@@ -108,7 +111,8 @@ func _build_scene() -> void:
 	aura.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(aura)
 	var hero := TextureRect.new()
-	hero.texture = HERO_TEXTURE
+	city_hero = hero
+	hero.texture = _outside_skin_texture()
 	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hero.position = Vector2(744, 280)
@@ -120,6 +124,7 @@ func _build_scene() -> void:
 	var bob := create_tween().set_loops()
 	bob.tween_property(hero, "position:y", 276.0, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	bob.tween_property(hero, "position:y", 284.0, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_build_skin_selector()
 	# facility buttons on the left
 	_add_facility_button("角色", 228, "character")
 	_add_facility_button("法宝", 310, "weapon")
@@ -144,7 +149,7 @@ func _build_scene() -> void:
 	competitive_button.theme = WOOD_THEME
 	competitive_button.add_theme_font_override("font", ui_font)
 	competitive_button.add_theme_font_size_override("font_size", 16)
-	competitive_button.pressed.connect(func(): enter_competitive.emit())
+	competitive_button.pressed.connect(_open_competitive_dialog)
 	add_child(competitive_button)
 	_update_portal()
 	toast_label = _label("", 16, Color("#9fe8ff"))
@@ -184,6 +189,61 @@ func _button(text: String, pos: Vector2, size: Vector2) -> Button:
 	b.add_theme_font_override("font", ui_font)
 	b.add_theme_font_size_override("font_size", 14)
 	return b
+
+func _build_skin_selector() -> void:
+	var panel := Panel.new()
+	panel.position = Vector2(686, 520)
+	panel.size = Vector2(270, 108)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.015, 0.035, 0.045, 0.88)
+	style.border_color = Color(0.22, 0.62, 0.72, 0.7)
+	style.set_border_width_all(1)
+	panel.add_theme_stylebox_override("panel", style)
+	add_child(panel)
+	var title := _label("外观选择", 13, Color("#ffd478"))
+	title.position = Vector2(10, 4)
+	panel.add_child(title)
+	var options := [
+		{"key": "outside_male", "text": "外·男", "pos": Vector2(8, 28)},
+		{"key": "outside_female", "text": "外·女", "pos": Vector2(136, 28)},
+		{"key": "inside_male", "text": "内·男", "pos": Vector2(8, 68)},
+		{"key": "inside_female", "text": "内·女", "pos": Vector2(136, 68)},
+	]
+	for option in options:
+		var key := str(option["key"])
+		var b := _button(str(option["text"]), option["pos"], Vector2(122, 32))
+		b.add_theme_font_size_override("font_size", 13)
+		b.pressed.connect(_select_skin.bind(key))
+		panel.add_child(b)
+		skin_buttons[key] = b
+	_refresh_skin_buttons()
+
+func _select_skin(key: String) -> void:
+	if key.begins_with("outside_"):
+		state.outside_skin = key.trim_prefix("outside_")
+		if is_instance_valid(city_hero):
+			city_hero.texture = _outside_skin_texture()
+	else:
+		state.inside_skin = key.trim_prefix("inside_")
+	state.save_state()
+	_refresh_skin_buttons()
+
+func _refresh_skin_buttons() -> void:
+	for key in skin_buttons.keys():
+		var b: Button = skin_buttons[key]
+		if not is_instance_valid(b):
+			continue
+		var selected := false
+		if key.begins_with("outside_"):
+			selected = state.outside_skin == key.trim_prefix("outside_")
+		else:
+			selected = state.inside_skin == key.trim_prefix("inside_")
+		b.modulate = Color("#8fe8ff") if selected else Color.WHITE
+
+func _outside_skin_texture() -> Texture2D:
+	var suffix := "male" if state.outside_skin == "male" else "female"
+	var texture := load("res://assets/player/outside_%s.png" % suffix)
+	return texture if texture else HERO_TEXTURE
 
 func _weapon_texture(id: String) -> Texture2D:
 	match id:
@@ -251,6 +311,51 @@ func _show_toast(text: String) -> void:
 	var tw := create_tween()
 	tw.tween_interval(1.5)
 	tw.tween_property(toast_label, "modulate:a", 0.0, 0.6)
+
+func _open_competitive_dialog() -> void:
+	_close_dialog()
+	dialog = Panel.new()
+	dialog.theme = WOOD_THEME
+	dialog.position = Vector2(500, 230)
+	dialog.size = Vector2(600, 400)
+	add_child(dialog)
+	var shade := ColorRect.new()
+	shade.color = Color("#071014f5")
+	shade.position = Vector2(8, 8)
+	shade.size = dialog.size - Vector2(16, 16)
+	dialog.add_child(shade)
+	var title := _label("竞技模式", 28, Color("#ffe3a2"))
+	title.position = Vector2(30, 22)
+	title.size = Vector2(540, 40)
+	dialog.add_child(title)
+	var sub := _label("选择对手来源", 15, Color("#9db7c3"))
+	sub.position = Vector2(32, 70)
+	dialog.add_child(sub)
+	var ai := _button("人机模式", Vector2(40, 130), Vector2(240, 90))
+	ai.add_theme_font_size_override("font_size", 22)
+	ai.pressed.connect(_choose_ai_mode)
+	dialog.add_child(ai)
+	var online := _button("房间模式", Vector2(320, 130), Vector2(240, 90))
+	online.add_theme_font_size_override("font_size", 22)
+	online.pressed.connect(_choose_online_mode)
+	dialog.add_child(online)
+	var ai_hint := _label("本地 AI 剑士\n无需联网", 14, Color("#b8cbc6"))
+	ai_hint.position = Vector2(54, 232)
+	dialog.add_child(ai_hint)
+	var online_hint := _label("创建 / 加入房间\n和朋友实时对战", 14, Color("#b8cbc6"))
+	online_hint.position = Vector2(334, 232)
+	dialog.add_child(online_hint)
+	var close := _button("返回", Vector2(230, 320), Vector2(140, 42))
+	close.pressed.connect(_close_dialog)
+	dialog.add_child(close)
+
+func _choose_ai_mode() -> void:
+	_close_dialog()
+	enter_competitive.emit()
+
+func _choose_online_mode() -> void:
+	_close_dialog()
+	enter_online.emit()
 
 func _open_shop(id: String) -> void:
 	_close_dialog()
@@ -511,8 +616,8 @@ func _build_weapon_detail() -> void:
 func _talent_categories() -> Dictionary:
 	return {
 		"生存": ["vitality", "damage_reduction", "lifesteal", "dash_extra", "dash_cooldown", "move_speed", "chest_luck", "pickup_range", "level_heal"],
-		"剑道": ["orbit_strength", "blade_strength", "blade_size", "initial_orbit", "crit_chance", "crit_damage", "boss_damage", "rune_mark"],
-		"灵能": ["spirit_stone", "gold_gain", "xp_gain", "initial_spirit", "orbit_spin", "orbit_gift", "sword_drop", "spirit_extra", "orbit_auto"]
+		"剑道": ["orbit_strength", "blade_strength", "blade_size", "initial_orbit", "crit_chance", "crit_damage", "boss_damage", "rune_mark", "scabbard_cap"],
+		"灵能": ["spirit_stone", "gold_gain", "xp_gain", "initial_spirit", "orbit_spin", "orbit_gift", "sword_drop", "spirit_extra"]
 	}
 
 func _talent_category_color(category: String) -> Color:

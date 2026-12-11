@@ -7,6 +7,7 @@ signal dash_changed(value: float)
 signal ability_changed(value: float)
 signal weapon_changed(weapon: WeaponData, slot: int)
 signal blades_changed(count: int, rings: int)
+signal scabbard_changed(stored: int, capacity: int)
 signal spirit_changed(count: int, interval: float)
 
 var max_hp := 100.0
@@ -55,6 +56,12 @@ var weapon_poison_duration := 5.0
 var spirit_bounces := 0
 var orbit_count := 2
 var orbit_rings := 1
+var scabbard_bonus := 0
+var scabbard_stored := 0
+var scabbard_refill_active := false
+var scabbard_auto_interval := 0.0
+var scabbard_auto_timer := 0.0
+var scabbard_refill_cd := 0.0
 var orbit_range_stacks := 0
 var orbit_radius_stacks := 0
 var orbit_range_mult := 1.0
@@ -85,6 +92,7 @@ var dash_afterimage_enabled := true
 var dash_speed_mult := 1.0
 var dash_distance_stacks := 0
 var dash_afterimage_timer := 0.0
+var dash_blade_ghost_timer := 0.0
 var ability_cd := 0.0
 var attack_cd := 0.0
 var charging := false
@@ -102,7 +110,9 @@ var facing := 1
 var game: Node
 var body_sprite: Sprite2D
 var flash_sprite: Sprite2D
+var flash_material: ShaderMaterial
 var flash_time := 0.0
+var flash_tint := Color.WHITE
 var knockback := Vector2.ZERO
 var orbit_recoil_cd := 0.0
 var weapon_sprite: Sprite2D
@@ -118,6 +128,7 @@ var current_slot := 0
 var weapons: Array[WeaponData] = []
 var orbit_angle := 0.0
 var orbit_radius := 86.0
+var orbit_radius_bonus := 0.0
 var orbit_speed := 3.3
 var dash_cd_mult := 1.0
 var dash_cd_reduction := 0.0
@@ -132,6 +143,7 @@ func setup(owner_game: Node) -> void:
 func _ready() -> void:
 	collision_layer = 1
 	collision_mask = 2
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = 13
@@ -140,18 +152,26 @@ func _ready() -> void:
 	body_sprite = Sprite2D.new()
 	body_sprite.z_index = 20
 	var hero_texture = HERO_TEXTURE
+	var inside_skin := "male"
+	if is_instance_valid(game) and is_instance_valid(game.state):
+		inside_skin = str(game.state.inside_skin)
+	var chosen_inside := load("res://assets/player/inside_%s.png" % inside_skin)
+	if chosen_inside:
+		hero_texture = chosen_inside
+	var hero_scale := 0.252
 	if hero_texture:
+		hero_scale = 56.0 / maxf(1.0, float(hero_texture.get_height()))
 		body_sprite.texture = hero_texture
-		body_sprite.scale = Vector2(0.252, 0.252)
+		body_sprite.scale = Vector2(hero_scale, hero_scale)
 	add_child(body_sprite)
 	flash_sprite = Sprite2D.new()
 	flash_sprite.texture = hero_texture
-	flash_sprite.scale = Vector2(0.252, 0.252)
+	flash_sprite.scale = Vector2(hero_scale, hero_scale)
 	flash_sprite.visible = false
 	flash_sprite.z_index = 21
 	var flash_shader := Shader.new()
-	flash_shader.code = "shader_type canvas_item;\nvoid fragment() {\n\tvec4 tex = texture(TEXTURE, UV);\n\tCOLOR = vec4(1.0, 1.0, 1.0, tex.a);\n}\n"
-	var flash_material := ShaderMaterial.new()
+	flash_shader.code = "shader_type canvas_item;\nuniform vec4 flash_color : source_color = vec4(1.0);\nvoid fragment() {\n\tvec4 tex = texture(TEXTURE, UV);\n\tCOLOR = vec4(flash_color.rgb, tex.a);\n}\n"
+	flash_material = ShaderMaterial.new()
 	flash_material.shader = flash_shader
 	flash_sprite.material = flash_material
 	add_child(flash_sprite)
@@ -258,6 +278,9 @@ func set_orbit_weapon(id: String) -> void:
 
 func add_blade() -> void:
 	if orbit_count >= max_blades():
+		if scabbard_stored < scabbard_capacity():
+			scabbard_stored += 1
+			scabbard_changed.emit(scabbard_stored, scabbard_capacity())
 		return
 	orbit_count += 1
 	if blade_sprites.size() < orbit_count:
@@ -265,11 +288,51 @@ func add_blade() -> void:
 	blades_changed.emit(orbit_count, orbit_rings)
 	spawn_ring()
 
+func scabbard_capacity() -> int:
+	return mini(50, 10 + scabbard_bonus)
+
+func add_blade_to_scabbard() -> void:
+	if scabbard_stored >= scabbard_capacity():
+		return
+	scabbard_stored += 1
+	scabbard_changed.emit(scabbard_stored, scabbard_capacity())
+	_try_scabbard_refill()
+
+func scabbard_slot_position(index: int) -> Vector2:
+	var count := maxi(1, orbit_count + 1)
+	var ring := blade_ring(index)
+	var slot := blade_slot_in_ring(index)
+	var angle := orbit_angle + TAU * slot / count + ring * PI / count
+	return global_position + Vector2.RIGHT.rotated(angle) * ring_radius(ring)
+
+func _try_scabbard_refill() -> void:
+	if scabbard_refill_active or scabbard_refill_cd > 0.0 or scabbard_stored <= 0:
+		return
+	if orbit_count >= max_blades() or not alive or not is_instance_valid(game):
+		return
+	scabbard_stored -= 1
+	scabbard_changed.emit(scabbard_stored, scabbard_capacity())
+	scabbard_refill_active = true
+	scabbard_refill_cd = 0.55
+	var effect := ScabbardFlyEffect.new()
+	effect.setup(game, self, blade_texture, orbit_weapon_tint, BLADE_BASE_SCALE * blade_visual_scale(), orbit_count, blade_rotation_offset)
+	game.effects.add_child(effect)
+
+func complete_scabbard_refill() -> void:
+	scabbard_refill_active = false
+	if orbit_count < max_blades():
+		orbit_count += 1
+		if blade_sprites.size() < orbit_count:
+			_add_blade_sprite()
+		blades_changed.emit(orbit_count, orbit_rings)
+		spawn_ring()
+	_try_scabbard_refill()
+
 func max_blades() -> int:
 	var total := 0
 	for r in orbit_rings:
 		total += ring_capacity(r)
-	return total
+	return maxi(1, total - 5)
 
 func ring_capacity(ring: int) -> int:
 	if is_instance_valid(game) and game.competitive_mode:
@@ -304,6 +367,7 @@ func remove_blades(amount: int) -> int:
 		if is_instance_valid(blade):
 			blade.queue_free()
 	blades_changed.emit(orbit_count, orbit_rings)
+	_try_scabbard_refill()
 	return lost
 
 func remove_blade_at(index: int) -> void:
@@ -317,6 +381,7 @@ func remove_blade_at(index: int) -> void:
 	if is_instance_valid(blade):
 		blade.queue_free()
 	blades_changed.emit(orbit_count, orbit_rings)
+	_try_scabbard_refill()
 
 func damage_blade(index: int, amount: float) -> bool:
 	if index < 0 or index >= blade_strengths.size():
@@ -339,8 +404,7 @@ func has_blades() -> bool:
 
 func ring_radius(ring: int) -> float:
 	var radius := (orbit_radius - 22.0 + ring * 34.0) * orbit_range_mult
-	if is_instance_valid(game) and game.competitive_mode and orbit_count > 20:
-		radius += float(orbit_count - 20) * 2.8
+	radius += orbit_radius_bonus
 	return radius
 
 func blade_ring(index: int) -> int:
@@ -382,11 +446,15 @@ func update_hit_feedback(delta: float) -> void:
 		flash_time = maxf(0.0, flash_time - delta)
 		if flash_sprite:
 			flash_sprite.visible = true
-			flash_sprite.modulate.a = clampf(flash_time / 0.22, 0.0, 1.0)
+			flash_sprite.modulate = Color(flash_tint.r, flash_tint.g, flash_tint.b, clampf(flash_time / 0.22, 0.0, 1.0))
 			flash_sprite.flip_h = body_sprite.flip_h
+		if body_sprite:
+			body_sprite.modulate = Color(1.0, 0.30, 0.26) if flash_tint != Color.WHITE else Color.WHITE
 	else:
 		if flash_sprite:
 			flash_sprite.visible = false
+		if body_sprite:
+			body_sprite.modulate = Color.WHITE
 	global_position += knockback * delta
 	knockback = knockback.move_toward(Vector2.ZERO, 1650.0 * delta)
 	orbit_recoil_cd = maxf(0.0, orbit_recoil_cd - delta)
@@ -394,6 +462,9 @@ func update_hit_feedback(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not alive:
 		return
+	scabbard_refill_cd = maxf(0.0, scabbard_refill_cd - delta)
+	if not scabbard_refill_active and scabbard_stored > 0:
+		_try_scabbard_refill()
 	invulnerable = maxf(0.0, invulnerable - delta)
 	var dash_cd_before := dash_cd
 	dash_cd = maxf(0.0, dash_cd - delta)
@@ -432,6 +503,10 @@ func _physics_process(delta: float) -> void:
 			if dash_afterimage_timer <= 0.0:
 				dash_afterimage_timer = 0.035
 				spawn_dash_afterimage()
+		dash_blade_ghost_timer -= delta
+		if dash_blade_ghost_timer <= 0.0:
+			dash_blade_ghost_timer = 0.06
+			spawn_dash_blade_ghosts()
 		velocity = dash_dir * 780.0 * dash_speed_mult
 		move_and_slide()
 		update_blades()
@@ -464,6 +539,7 @@ func _physics_process(delta: float) -> void:
 			spawn_dash_afterimage()
 			if dash_trail_enabled:
 				invulnerable = maxf(invulnerable, 0.22)
+		dash_blade_ghost_timer = 0.0
 		game.spawn_burst(global_position, Color("#57d6be"), 12)
 		game.on_player_dash(global_position)
 	if Input.is_action_just_pressed("ability") and ability_cd <= 0:
@@ -490,6 +566,19 @@ func spawn_dash_afterimage() -> void:
 	ghost.setup(global_position, HERO_TEXTURE, body_sprite.flip_h, body_sprite.scale, Color(0.4, 0.95, 0.9, 0.45))
 	game.effects.add_child(ghost)
 
+func spawn_dash_blade_ghosts() -> void:
+	if not is_instance_valid(game) or orbit_count <= 0:
+		return
+	var limit := mini(orbit_count, blade_sprites.size())
+	var step := maxi(1, limit / 12)
+	for i in range(0, limit, step):
+		var blade := blade_sprites[i]
+		if not is_instance_valid(blade) or not blade.visible:
+			continue
+		var ghost := DashBladeGhost.new()
+		ghost.setup(blade.global_position, blade.texture, blade.rotation, blade.scale, Color(0.55, 1.0, 0.92, 0.34))
+		game.effects.add_child(ghost)
+
 func rune_range_ratio() -> float:
 	return clampf(charge_time / RUNE_MAX_CHARGE, 0.15, 1.0)
 
@@ -497,6 +586,10 @@ func get_ability_ratio() -> float:
 	return clampf(1.0 - ability_cd / ABILITY_BASE_CD, 0.0, 1.0)
 
 func update_blades() -> void:
+	var target_radius_bonus := 0.0
+	if is_instance_valid(game) and game.competitive_mode and orbit_count > 20:
+		target_radius_bonus = float(orbit_count - 20) * 2.8
+	orbit_radius_bonus = lerpf(orbit_radius_bonus, target_radius_bonus, 1.0 - exp(-get_physics_process_delta_time() * 4.0))
 	var spin_speed := orbit_speed
 	if dash_time > 0.0:
 		spin_speed *= 1.0 + dash_spin_bonus
@@ -532,10 +625,9 @@ func attack() -> void:
 		game.spawn_burst(global_position + aim_dir * 20.0, weapon.tint, 4)
 
 func apply_impact_knockback(direction: Vector2, strength := 230.0) -> void:
-	if is_instance_valid(game) and game.competitive_mode:
-		return
 	if alive and direction.length_squared() > 0.01:
-		knockback = direction.normalized() * strength
+		var competitive_scale := 0.72 if is_instance_valid(game) and game.competitive_mode else 1.0
+		knockback = direction.normalized() * strength * competitive_scale
 
 func apply_orbit_recoil(direction: Vector2, strength := 150.0) -> void:
 	if not alive or direction.length_squared() <= 0.01:
@@ -546,12 +638,22 @@ func apply_orbit_recoil(direction: Vector2, strength := 150.0) -> void:
 func take_damage(amount: float, source := Vector2.INF) -> void:
 	if not alive or invulnerable > 0:
 		return
-	hp = maxf(0.0, hp - amount * (1.0 - clampf(damage_reduction, 0.0, 0.8)))
+	var actual_damage := amount * (1.0 - clampf(damage_reduction, 0.0, 0.8))
+	hp = maxf(0.0, hp - actual_damage)
 	invulnerable = 0.52
 	flash_time = 0.22
-	if source != Vector2.INF and source.distance_to(global_position) > 1.0 and not (is_instance_valid(game) and game.competitive_mode):
-		knockback = (global_position - source).normalized() * 430.0
+	flash_tint = Color("#ff5a4a")
+	if flash_material:
+		flash_material.set_shader_parameter("flash_color", Color("#ff3a2a"))
+	if source != Vector2.INF and source.distance_to(global_position) > 1.0:
+		var recoil_strength := 260.0 if is_instance_valid(game) and game.competitive_mode else 430.0
+		knockback = (global_position - source).normalized() * recoil_strength
 	hp_changed.emit(hp, max_hp)
+	if is_instance_valid(game):
+		if game.has_method("spawn_player_damage_number"):
+			game.spawn_player_damage_number(global_position + Vector2(0, -36), actual_damage)
+		if game.has_method("play_player_hurt"):
+			game.play_player_hurt(global_position)
 	game.hit_flash(global_position, Color("#ff6b4d"))
 	game.shake_camera(4.0)
 	if hp <= 0:
@@ -567,6 +669,9 @@ func revive(hp_ratio := 0.5) -> void:
 	hp = maxf(1.0, max_hp * clampf(hp_ratio, 0.1, 1.0))
 	invulnerable = 3.0
 	flash_time = 0.3
+	flash_tint = Color.WHITE
+	if flash_material:
+		flash_material.set_shader_parameter("flash_color", Color.WHITE)
 	hp_changed.emit(hp, max_hp)
 	queue_redraw()
 
@@ -702,6 +807,11 @@ func apply_upgrade(id: String, power := 1) -> void:
 			orbit_range_mult *= 1.0 + 0.20 * q
 			blades_changed.emit(orbit_count, orbit_rings)
 			queue_redraw()
+		"scabbard_refill":
+			var interval := 7.0 - q
+			if scabbard_auto_interval <= 0.0 or interval < scabbard_auto_interval:
+				scabbard_auto_interval = interval
+				scabbard_auto_timer = minf(scabbard_auto_timer, interval)
 		"orbit_radius":
 			orbit_radius_stacks = mini(5, orbit_radius_stacks + 1)
 			orbit_range_mult *= 1.0 + 0.20 * q
@@ -722,6 +832,7 @@ func apply_upgrade(id: String, power := 1) -> void:
 		"hunter":
 			hunter_mark_enabled = true
 			hunter_crit_bonus = maxf(hunter_crit_bonus, 0.10 * q)
+	_try_scabbard_refill()
 
 func _draw() -> void:
 	var c := Color("#57d6be") if invulnerable <= 0 else Color("#e7fff9")
@@ -792,6 +903,124 @@ func _draw() -> void:
 			draw_line(tip, tip + Vector2.RIGHT.rotated(a - 0.8) * 8.0, Color(0.9, 0.97, 1.0, 0.35 + flicker * 0.3), 1.5)
 			if flicker > 0.75:
 				draw_circle(tip, 2.2, Color(0.85, 0.95, 1.0, 0.7))
+
+class ScabbardFlyEffect extends Node2D:
+	var game: Node
+	var owner_player: EmberPlayer
+	var sprite: Sprite2D
+	var slot_index := 0
+	var phase := 0
+	var phase_time := 0.0
+	var start_pos := Vector2.ZERO
+	var return_velocity := Vector2.ZERO
+	var trail_history: Array[Vector2] = []
+	var rotation_offset := PI * 0.5
+	var orbit_angle := 0.0
+	var orbit_radius := 120.0
+
+	func setup(owner_game: Node, player_node: EmberPlayer, tex: Texture2D, tint: Color, visual_scale: float, target_slot: int, rot_offset := PI * 0.5) -> void:
+		game = owner_game
+		owner_player = player_node
+		slot_index = target_slot
+		start_pos = player_node.global_position
+		rotation_offset = rot_offset
+		global_position = start_pos
+		sprite = Sprite2D.new()
+		sprite.texture = tex
+		sprite.modulate = tint
+		sprite.scale = Vector2(visual_scale, visual_scale)
+		sprite.rotation = -PI * 0.5 + rotation_offset
+		sprite.z_index = 8
+		add_child(sprite)
+		z_index = 8
+
+	func _process(delta: float) -> void:
+		if not is_instance_valid(owner_player) or not owner_player.alive:
+			queue_free()
+			return
+		phase_time += delta
+		match phase:
+			0:
+				var top_y := owner_player.global_position.y - 300.0
+				global_position = Vector2(owner_player.global_position.x, global_position.y - 520.0 * delta)
+				if is_instance_valid(sprite):
+					sprite.rotation = -PI * 0.5 + rotation_offset
+				if global_position.y <= top_y:
+					global_position.y = top_y
+					phase = 1
+					phase_time = 0.0
+					orbit_angle = 0.0
+					orbit_radius = 120.0
+			1:
+				var entry := owner_player.global_position + Vector2.RIGHT.rotated(orbit_angle) * orbit_radius
+				var to_entry := entry - global_position
+				if to_entry.length() > 18.0:
+					var dir := to_entry.normalized()
+					global_position += dir * 640.0 * delta
+					if is_instance_valid(sprite):
+						sprite.rotation = dir.angle() + rotation_offset
+				else:
+					phase = 2
+					phase_time = 0.0
+			2:
+				orbit_angle += delta * 4.6
+				orbit_radius = move_toward(orbit_radius, 52.0, 110.0 * delta)
+				global_position = owner_player.global_position + Vector2.RIGHT.rotated(orbit_angle) * orbit_radius
+				var tangent := Vector2.RIGHT.rotated(orbit_angle + PI * 0.5)
+				if is_instance_valid(sprite):
+					sprite.rotation = tangent.angle() + rotation_offset
+				if phase_time >= 0.55:
+					phase = 3
+					phase_time = 0.0
+			3:
+				var target := owner_player.scabbard_slot_position(slot_index)
+				var to_target := target - global_position
+				if to_target.length() <= 24.0:
+					owner_player.complete_scabbard_refill()
+					queue_free()
+					return
+				var dir := to_target.normalized()
+				global_position += dir * 640.0 * delta
+				if is_instance_valid(sprite):
+					sprite.rotation = dir.angle() + rotation_offset
+		trail_history.append(global_position)
+		if trail_history.size() > 16:
+			trail_history.pop_front()
+		queue_redraw()
+
+	func _draw() -> void:
+		if trail_history.size() > 1:
+			var points := PackedVector2Array()
+			for point in trail_history:
+				points.append(point - global_position)
+			draw_polyline(points, Color(0.58, 0.92, 1.0, 0.28), 5.0)
+			draw_polyline(points, Color(0.88, 1.0, 1.0, 0.42), 2.0)
+		draw_circle(Vector2.ZERO, 18.0, Color(1.0, 1.0, 1.0, 0.16))
+		draw_circle(Vector2.ZERO, 9.0, Color(1.0, 1.0, 1.0, 0.28))
+		for i in trail_history.size():
+			var fade := float(i + 1) / float(trail_history.size())
+			var p := trail_history[i] - global_position
+			draw_circle(p, 2.0 + 3.0 * fade, Color(0.72, 0.96, 1.0, 0.12 * fade))
+
+class DashBladeGhost extends Sprite2D:
+	var life := 0.20
+	var total := 0.20
+
+	func setup(pos: Vector2, tex: Texture2D, rot: float, visual_scale: Vector2, tint: Color) -> void:
+		texture = tex
+		global_position = pos
+		rotation = rot
+		scale = visual_scale
+		modulate = tint
+		z_index = 5
+		centered = true
+
+	func _process(delta: float) -> void:
+		life -= delta
+		modulate.a = clampf(life / total, 0.0, 1.0) * 0.42
+		scale *= 0.995
+		if life <= 0.0:
+			queue_free()
 
 class DashGhost extends Sprite2D:
 	var life := 0.24

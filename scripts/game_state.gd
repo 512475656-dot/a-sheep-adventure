@@ -17,7 +17,7 @@ const TALENT_ORDER := [
 	"spirit_stone", "move_speed", "orbit_spin", "initial_orbit", "initial_spirit",
 	"gold_gain", "xp_gain", "crit_chance", "crit_damage", "blade_strength",
 	"lifesteal", "dash_cooldown", "blade_size", "damage_reduction", "chest_luck", "orbit_gift",
-	"spirit_extra", "pickup_range", "orbit_auto", "level_heal", "rune_mark"
+	"spirit_extra", "pickup_range", "level_heal", "rune_mark", "scabbard_cap"
 ]
 const TALENTS := {
 	"dash_extra": {"name": "幻影步", "desc": "局内冲刺次数 +1", "cost": 4},
@@ -35,6 +35,7 @@ const TALENTS := {
 	"crit_chance": {"name": "锋锐", "desc": "暴击率 +5%", "cost": 7},
 	"crit_damage": {"name": "破军", "desc": "暴击伤害 +20%", "cost": 7},
 	"blade_strength": {"name": "御剑术", "desc": "追踪飞剑数量 +1", "cost": 6},
+	"scabbard_cap": {"name": "剑匣扩容", "desc": "剑匣容量 +8/层，最高 50 把", "cost": 9},
 	"lifesteal": {"name": "虹吸", "desc": "生命汲取 +2%", "cost": 10},
 	"dash_cooldown": {"name": "轻身", "desc": "冲刺冷却 -15%", "cost": 7},
 	"blade_size": {"name": "剑术", "desc": "绕剑伤害 +1%", "cost": 8},
@@ -43,7 +44,6 @@ const TALENTS := {
 	"orbit_gift": {"name": "天选之人", "desc": "金色天赋出现概率 +3%", "cost": 8},
 	"spirit_extra": {"name": "万剑归宗", "desc": "初始追踪飞剑 +1", "cost": 9},
 	"pickup_range": {"name": "纳物", "desc": "自动拾取范围 +1 米", "cost": 5},
-	"orbit_auto": {"name": "御剑加速", "desc": "自动绕剑间隔 -1 秒", "cost": 8},
 	"level_heal": {"name": "回春", "desc": "进入下一关回复 2 点生命", "cost": 7},
 	"rune_mark": {"name": "符文刻印", "desc": "符文法术球标记目标 5 秒；每层使绕剑/飞剑对其伤害 +10%", "cost": 8}
 }
@@ -71,6 +71,8 @@ var pills := 0
 var revive_pills := 0
 var dungeon_stage := 1
 var talents := {}
+var outside_skin := "male"
+var inside_skin := "male"
 
 func _ready() -> void:
 	_ensure_defaults()
@@ -399,6 +401,7 @@ func apply_to_player(player) -> void:
 	player.blade_strength_max += float(s["strength"]) * 2.0
 	player.max_hp += float(s["hp"])
 	player.speed += float(s["speed"])
+	player.scabbard_bonus = talent_level("scabbard_cap") * 8
 	var vitality_lv := talent_level("vitality")
 	var move_lv := talent_level("move_speed")
 	var spin_lv := talent_level("orbit_spin")
@@ -490,7 +493,6 @@ func apply_to_game(game) -> void:
 	var stone_lv := talent_level("spirit_stone")
 	var gold_lv := talent_level("gold_gain")
 	var chest_lv := talent_level("chest_luck")
-	var auto_lv := talent_level("orbit_auto")
 	game.blade_damage *= 1.0 + 0.12 * float(orbit_strength_lv)
 	game.boss_damage_mult = 1.0 + 0.15 * float(boss_lv)
 	game.sword_drop_bonus = 0.0
@@ -499,7 +501,6 @@ func apply_to_game(game) -> void:
 	game.xp_gain_mult = 1.0
 	game.chest_rate_mult = 0.80 if chest_lv > 0 else 1.0
 	game.extra_chests = chest_lv
-	game.orbit_gift_interval = maxf(3.0, 8.0 - float(auto_lv))
 
 func save_state() -> void:
 	var data := {
@@ -509,7 +510,8 @@ func save_state() -> void:
 		"tech_end_time": tech_end_time, "equipment": equipment,
 		"character_level": character_level, "realm": realm, "pills": pills,
 		"revive_pills": revive_pills,
-		"dungeon_stage": dungeon_stage, "talents": talents
+		"dungeon_stage": dungeon_stage, "talents": talents,
+		"outside_skin": outside_skin, "inside_skin": inside_skin
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
@@ -565,4 +567,10 @@ func load_state() -> void:
 			var level := 1 if typeof(value) == TYPE_BOOL and value else int(value)
 			talents[key] = clampi(level, 0, 5)
 	tech_end_time = float(parsed.get("tech_end_time", tech_end_time))
+	outside_skin = str(parsed.get("outside_skin", outside_skin))
+	if outside_skin not in ["male", "female"]:
+		outside_skin = "male"
+	inside_skin = str(parsed.get("inside_skin", inside_skin))
+	if inside_skin not in ["male", "female"]:
+		inside_skin = "male"
 	sync_material_total()

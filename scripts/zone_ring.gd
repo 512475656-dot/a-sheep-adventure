@@ -19,8 +19,8 @@ func _draw() -> void:
 	var local_center := center - global_position
 	draw_arc(local_center, radius, 0, TAU, 128, Color(1.0, 0.28, 0.18, 0.62), 4.0)
 	draw_arc(local_center, radius + 7.0, 0, TAU, 128, Color(1.0, 0.55, 0.20, 0.22), 8.0)
-	draw_arc(local_center, radius - 10.0, phase * 0.5, phase * 0.5 + PI * 1.45, 64, Color(0.35, 1.0, 0.42, 0.30), 3.0)
-	draw_arc(local_center, radius - 22.0, -phase * 0.8, -phase * 0.8 + PI * 1.2, 48, Color(0.55, 1.0, 0.45, 0.16), 2.0)
+	draw_arc(local_center, radius + 16.0, phase * 0.5, phase * 0.5 + PI * 1.45, 64, Color(0.35, 1.0, 0.42, 0.30), 3.0)
+	draw_arc(local_center, radius + 30.0, -phase * 0.8, -phase * 0.8 + PI * 1.2, 48, Color(0.55, 1.0, 0.45, 0.16), 2.0)
 	for i in 16:
 		var a := phase * 0.35 + TAU * float(i) / 16.0
 		var p := local_center + Vector2.RIGHT.rotated(a) * radius

@@ -43,8 +43,14 @@ func half_width_at(pos: Vector2) -> float:
 			extra = maxf(extra, float(arena["bonus"]) * sin(t * PI * 0.5))
 	return half_width + extra
 
-func _process(_delta: float) -> void:
-	if active:
+var mask_redraw_accum := 0.0
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	mask_redraw_accum += delta
+	if mask_redraw_accum >= 1.0 / 30.0:
+		mask_redraw_accum = 0.0
 		queue_redraw()
 
 func _hash(x: int, y: int) -> int:
@@ -190,17 +196,21 @@ func is_blocked_at(pos: Vector2, radius := 24.0) -> bool:
 			if not square_rect.has_point(pos + offset):
 				return true
 		return false
+	if radius <= 0.01:
+		return _is_point_blocked(pos)
 	for offset in [Vector2.ZERO, Vector2(radius, 0), Vector2(-radius, 0), Vector2(0, radius), Vector2(0, -radius)]:
-		var sample: Vector2 = pos + offset
-		var tx := floori(sample.x / TILE)
-		var ty := floori(sample.y / TILE)
-		var center := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
-		var p := nearest_point(center)
-		var dist := center.distance_to(p)
-		var noise := float(int(_hash(tx, ty) % 3) - 1) * 18.0
-		if dist > half_width_at(sample) + noise:
+		if _is_point_blocked(pos + offset):
 			return true
 	return false
+
+func _is_point_blocked(sample: Vector2) -> bool:
+	var tx := floori(sample.x / TILE)
+	var ty := floori(sample.y / TILE)
+	var center := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
+	var p := nearest_point(center)
+	var dist := center.distance_to(p)
+	var noise := float(int(_hash(tx, ty) % 3) - 1) * 18.0
+	return dist > half_width_at(sample) + noise
 
 func _draw() -> void:
 	if not active:

@@ -7,6 +7,12 @@ signal menu_requested
 signal next_requested
 signal city_requested
 signal vfx_test_requested
+signal talent_book_requested
+signal weather_toggled(enabled: bool)
+signal weather_param_changed(param: String, value: float)
+signal weather_color_changed(param: String, color: Color)
+signal post_process_changed(param: String, value: float)
+signal weather_save_requested
 
 const WOOD_THEME = preload("res://addons/pixel_ui/themes/wood.tres")
 const FogOfWarScript = preload("res://scripts/fog_of_war.gd")
@@ -44,6 +50,8 @@ var blade_label: Label
 var strength_label: Label
 var spirit_label: Label
 var hp_text_label: Label
+var scabbard_icon: ScabbardIcon
+var scabbard_label: Label
 var xp_text_label: Label
 var player_level_label: Label
 var boss_bar: ProgressBar
@@ -59,6 +67,42 @@ var vfx_test_button: Button
 var settings_panel: Control
 var vfx_preview_toggle: CheckButton
 var vfx_preview_enabled := false
+var weather_enabled := false
+var weather_params: Dictionary = {
+	"rain_thickness": 0.075,
+	"rain_density": 0.8,
+	"rain_angle_degrees": 18.0,
+	"rain_length": 0.75,
+	"rain_brightness": 1.0,
+	"puddle_scale": 110.0,
+	"reflection_strength": 1.0,
+	"shape_variation": 0.30,
+	"size_random": 0.55,
+	"puddle_brightness": 1.0,
+	"ripple_strength": 1.0,
+	"ripple_size": 1.0,
+}
+var weather_colors: Dictionary = {
+	"rain_color": Color(0.65, 0.82, 0.95, 0.80),
+	"water_color": Color(0.01, 0.07, 0.32, 1.0),
+	"rim_color": Color(0.30, 0.62, 0.72, 1.0),
+}
+var post_params: Dictionary = {
+	"brightness": 1.0,
+	"contrast": 1.0,
+	"saturation": 1.0,
+	"hue_shift": 0.0,
+}
+var weather_toggle: CheckButton
+var weather_sliders: Dictionary = {}
+var weather_value_labels: Dictionary = {}
+var weather_color_pickers: Dictionary = {}
+var post_sliders: Dictionary = {}
+var post_value_labels: Dictionary = {}
+var fps_label: Label
+var fps_visible := true
+var fps_refresh_timer := 0.0
+var fps_worst_ms := 0.0
 var fog_of_war: ColorRect
 var competitive_mode := false
 var dungeon_map: Control
@@ -73,6 +117,8 @@ var end_panel: ColorRect
 var pause_panel: Control
 var world_map: Control
 var minimap: Control
+var talent_book: Control
+var talent_book_list: VBoxContainer
 var ui_font: SystemFont
 var player: EmberPlayer
 var world: ArenaWorld
@@ -117,6 +163,7 @@ var upgrade_data := {
 	"outer_ring":{"name":"外环共鸣","desc":"解锁第二圈飞剑；最多 2 圈","icon":"◎"},
 	"orbit_range":{"name":"轨道扩容","desc":"绕剑直径提升 20%/40%/60%/80%，每圈可容纳剑数同步增加","icon":"◌"},
 	"orbit_radius":{"name":"轨道扩容","desc":"绕剑直径提升 20%/40%/60%/80%，每圈可容纳剑数同步增加","icon":"◯"},
+	"scabbard_refill":{"name":"无限续杯","desc":"每 6 秒向剑匣补充 1 把飞剑；蓝/紫/金依次缩短到 5/4/3 秒","icon":"∞"},
 	"spirit_rate":{"name":"剑灵疾风","desc":"飞剑频率 +25%","icon":"≫"},
 	"spirit_power":{"name":"剑灵锋锐","desc":"飞剑伤害 +30%","icon":"✧"},
 	"spirit_more":{"name":"剑灵分身","desc":"追踪飞剑数量 +2","icon":"✦"},
@@ -130,10 +177,20 @@ var upgrade_data := {
 }
 
 func _ready() -> void:
+	layer = 3
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_audio_buses()
 	ui_font = SystemFont.new()
 	ui_font.font_names = PackedStringArray(["Microsoft YaHei", "Microsoft JhengHei", "Noto Sans CJK SC"])
 	build_ui()
+	fps_label = label("FPS 60", 18, Color("#9fe8ff"))
+	fps_label.position = Vector2(18, 12)
+	fps_label.z_index = 200
+	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_label.visible = fps_visible
+	fps_label.add_theme_color_override("font_outline_color", Color(0.01, 0.03, 0.04))
+	fps_label.add_theme_constant_override("outline_size", 4)
+	add_child(fps_label)
 
 func build_skin_selector() -> void:
 	var panel := ColorRect.new()
@@ -175,6 +232,39 @@ func _highlight_skin(id: String) -> void:
 		var button: Button = skin_buttons[key]
 		if is_instance_valid(button):
 			button.modulate = Color(1.0, 0.95, 0.65) if key == id else Color(0.78, 0.84, 0.82)
+
+func _ensure_audio_buses() -> void:
+	for bus_name in ["Music", "SFX"]:
+		if AudioServer.get_bus_index(bus_name) == -1:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus_name)
+	apply_audio_settings()
+
+func _audio_settings_path() -> String:
+	return "user://audio_settings.cfg"
+
+func _audio_level(bus_name: String, fallback: float) -> float:
+	var cfg := ConfigFile.new()
+	if cfg.load(_audio_settings_path()) == OK:
+		return clampf(float(cfg.get_value("audio", bus_name.to_lower(), fallback)), 0.0, 1.0)
+	return fallback
+
+func apply_audio_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_audio_settings_path())
+	var music := clampf(float(cfg.get_value("audio", "music", 0.8)), 0.0, 1.0)
+	var sfx := clampf(float(cfg.get_value("audio", "sfx", 0.8)), 0.0, 1.0)
+	for pair in [["Music", music], ["SFX", sfx]]:
+		var idx := AudioServer.get_bus_index(pair[0])
+		if idx >= 0:
+			AudioServer.set_bus_mute(idx, float(pair[1]) <= 0.001)
+			AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(float(pair[1]), 0.001)))
+
+func _save_audio_settings(music: float, sfx: float) -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "music", clampf(music, 0.0, 1.0))
+	cfg.set_value("audio", "sfx", clampf(sfx, 0.0, 1.0))
+	cfg.save(_audio_settings_path())
 
 func label(text: String, size := 12, color := Color.WHITE) -> Label:
 	var l := Label.new()
@@ -243,6 +333,33 @@ func build_ui() -> void:
 	hp_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hp_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(hp_text_label)
+	var scabbard_panel := Panel.new()
+	scabbard_panel.position = Vector2(480, 806)
+	scabbard_panel.size = Vector2(66, 66)
+	var scabbard_style := StyleBoxFlat.new()
+	scabbard_style.bg_color = Color(0.02, 0.05, 0.06, 0.82)
+	scabbard_style.border_width_left = 2
+	scabbard_style.border_width_top = 2
+	scabbard_style.border_width_right = 2
+	scabbard_style.border_width_bottom = 2
+	scabbard_style.border_color = Color(0.45, 0.85, 0.95, 0.65)
+	scabbard_style.corner_radius_top_left = 8
+	scabbard_style.corner_radius_top_right = 8
+	scabbard_style.corner_radius_bottom_left = 8
+	scabbard_style.corner_radius_bottom_right = 8
+	scabbard_panel.add_theme_stylebox_override("panel", scabbard_style)
+	add_child(scabbard_panel)
+	scabbard_icon = ScabbardIcon.new()
+	scabbard_icon.position = Vector2(8, 2)
+	scabbard_icon.size = Vector2(50, 46)
+	scabbard_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scabbard_panel.add_child(scabbard_icon)
+	scabbard_label = label("0/10", 10, Color("#ffd478"))
+	scabbard_label.position = Vector2(0, 48)
+	scabbard_label.size = Vector2(66, 14)
+	scabbard_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	scabbard_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scabbard_panel.add_child(scabbard_label)
 	xp_bar = ProgressBar.new()
 	xp_bar.position = Vector2(16, 40)
 	xp_bar.size = Vector2(430, 5)
@@ -417,11 +534,27 @@ func build_ui() -> void:
 	gear_button.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
 	add_child(gear_button)
 	settings_panel = Control.new()
-	settings_panel.position = Vector2(1278, 104)
-	settings_panel.size = Vector2(308, 154)
+	settings_panel.position = Vector2(1208, 45)
+	settings_panel.size = Vector2(372, 850)
 	settings_panel.visible = false
 	settings_panel.z_index = 90
 	add_child(settings_panel)
+	var settings_bg := Panel.new()
+	settings_bg.position = Vector2.ZERO
+	settings_bg.size = settings_panel.size
+	var settings_bg_style := StyleBoxFlat.new()
+	settings_bg_style.bg_color = Color(0.02, 0.05, 0.06, 0.94)
+	settings_bg_style.border_width_left = 2
+	settings_bg_style.border_width_top = 2
+	settings_bg_style.border_width_right = 2
+	settings_bg_style.border_width_bottom = 2
+	settings_bg_style.border_color = Color(0.45, 0.85, 0.95, 0.72)
+	settings_bg_style.corner_radius_top_left = 10
+	settings_bg_style.corner_radius_top_right = 10
+	settings_bg_style.corner_radius_bottom_left = 10
+	settings_bg_style.corner_radius_bottom_right = 10
+	settings_bg.add_theme_stylebox_override("panel", settings_bg_style)
+	settings_panel.add_child(settings_bg)
 	var settings_title := label("设置 · F1", 18, Color("#bff4ff"))
 	settings_title.position = Vector2(16, 8)
 	settings_panel.add_child(settings_title)
@@ -453,6 +586,61 @@ func build_ui() -> void:
 	vfx_test_button.modulate = Color(0.55, 0.60, 0.62, 0.75)
 	vfx_test_button.pressed.connect(func(): vfx_test_requested.emit())
 	settings_panel.add_child(vfx_test_button)
+	weather_toggle = CheckButton.new()
+	weather_toggle.position = Vector2(12, 140)
+	weather_toggle.size = Vector2(240, 38)
+	weather_toggle.text = "雨天 / 积水预览"
+	weather_toggle.button_pressed = false
+	weather_toggle.focus_mode = Control.FOCUS_NONE
+	weather_toggle.add_theme_font_override("font", ui_font)
+	weather_toggle.add_theme_font_size_override("font_size", 15)
+	weather_toggle.add_theme_color_override("font_color", Color("#dbe8e2"))
+	weather_toggle.toggled.connect(func(on: bool):
+		weather_enabled = on
+		weather_toggled.emit(on)
+	)
+	settings_panel.add_child(weather_toggle)
+	var save_weather := Button.new()
+	save_weather.text = "保存默认"
+	save_weather.position = Vector2(258, 141)
+	save_weather.size = Vector2(96, 32)
+	save_weather.theme = WOOD_THEME
+	save_weather.add_theme_font_override("font", ui_font)
+	save_weather.add_theme_font_size_override("font_size", 12)
+	save_weather.focus_mode = Control.FOCUS_NONE
+	save_weather.pressed.connect(func(): weather_save_requested.emit())
+	settings_panel.add_child(save_weather)
+	var rain_title := label("雨", 14, Color("#ffd478"))
+	rain_title.position = Vector2(16, 182)
+	settings_panel.add_child(rain_title)
+	_add_weather_slider(settings_panel, 204, "粗细", "rain_thickness", 0.01, 0.5, 0.005)
+	_add_weather_slider(settings_panel, 234, "密度", "rain_density", 0.0, 1.5, 0.01)
+	_add_weather_slider(settings_panel, 264, "角度", "rain_angle_degrees", -60.0, 60.0, 1.0)
+	_add_weather_slider(settings_panel, 294, "长度", "rain_length", 0.2, 1.8, 0.01)
+	_add_weather_slider(settings_panel, 324, "雨明度", "rain_brightness", 0.2, 3.0, 0.01)
+	var puddle_title := label("积水", 14, Color("#ffd478"))
+	puddle_title.position = Vector2(16, 356)
+	settings_panel.add_child(puddle_title)
+	_add_weather_slider(settings_panel, 378, "大小", "puddle_scale", 30.0, 220.0, 1.0)
+	_add_weather_slider(settings_panel, 408, "反射", "reflection_strength", 0.0, 2.0, 0.01)
+	_add_weather_slider(settings_panel, 438, "形状变幻", "shape_variation", 0.0, 1.5, 0.01)
+	_add_weather_slider(settings_panel, 468, "大小随机", "size_random", 0.0, 1.5, 0.01)
+	_add_weather_slider(settings_panel, 498, "水明度", "puddle_brightness", 0.2, 2.0, 0.01)
+	_add_weather_slider(settings_panel, 528, "水波", "ripple_strength", 0.0, 2.0, 0.01)
+	_add_weather_slider(settings_panel, 558, "水波大小", "ripple_size", 0.25, 2.5, 0.01)
+	var color_title := label("颜色", 14, Color("#ffd478"))
+	color_title.position = Vector2(16, 588)
+	settings_panel.add_child(color_title)
+	_add_color_picker(settings_panel, 610, "雨色", "rain_color")
+	_add_color_picker(settings_panel, 638, "水色", "water_color")
+	_add_color_picker(settings_panel, 666, "边缘色", "rim_color")
+	var post_title := label("场景调色", 14, Color("#ffd478"))
+	post_title.position = Vector2(16, 694)
+	settings_panel.add_child(post_title)
+	_add_post_slider(settings_panel, 716, "亮度", "brightness", 0.5, 1.8, 0.01)
+	_add_post_slider(settings_panel, 744, "对比", "contrast", 0.5, 1.8, 0.01)
+	_add_post_slider(settings_panel, 772, "饱和", "saturation", 0.0, 1.8, 0.01)
+	_add_post_slider(settings_panel, 800, "色相", "hue_shift", -180.0, 180.0, 1.0)
 	bag_root = Control.new()
 	bag_root.position = Vector2(1240, 16)
 	bag_root.size = Vector2(350, 44)
@@ -512,6 +700,18 @@ func build_ui() -> void:
 	dungeon_map.font = ui_font
 	dungeon_map.visible = false
 	add_child(dungeon_map)
+	var talent_button := Button.new()
+	talent_button.position = Vector2(1432, 820)
+	talent_button.size = Vector2(150, 44)
+	talent_button.text = "已获天赋"
+	talent_button.theme = WOOD_THEME
+	talent_button.add_theme_font_override("font", ui_font)
+	talent_button.add_theme_font_size_override("font_size", 14)
+	talent_button.focus_mode = Control.FOCUS_NONE
+	talent_button.z_index = 80
+	talent_button.pressed.connect(func(): talent_book_requested.emit())
+	add_child(talent_button)
+	_build_talent_book()
 	update_minimap_refs()
 
 func setup_dungeon_map(path_points: PackedVector2Array, mini_points: Array, final_point: Vector2, stage: int, level_size := "40 × 60", is_big := false, mask: Node2D = null) -> void:
@@ -541,10 +741,221 @@ func update_minimap_refs() -> void:
 	if is_instance_valid(dungeon_map):
 		dungeon_map.player = player
 
+func set_scabbard(stored: int, capacity: int) -> void:
+	if is_instance_valid(scabbard_icon):
+		scabbard_icon.stored = stored
+		scabbard_icon.capacity = capacity
+		scabbard_icon.queue_redraw()
+	if is_instance_valid(scabbard_label):
+		scabbard_label.text = "%d/%d" % [stored, capacity]
+
+func apply_weather_default(data: Dictionary) -> void:
+	weather_enabled = bool(data.get("enabled", false))
+	if is_instance_valid(weather_toggle):
+		weather_toggle.set_pressed_no_signal(weather_enabled)
+	var params: Dictionary = data.get("params", {})
+	for key in params.keys():
+		var value := float(params[key])
+		weather_params[key] = value
+		var slider: HSlider = weather_sliders.get(key)
+		if is_instance_valid(slider):
+			slider.set_value_no_signal(value)
+			var value_label: Label = weather_value_labels.get(key)
+			if is_instance_valid(value_label):
+				value_label.text = "%.2f" % value
+	var colors: Dictionary = data.get("colors", {})
+	for key in colors.keys():
+		weather_colors[key] = colors[key]
+		var picker: ColorPickerButton = weather_color_pickers.get(key)
+		if is_instance_valid(picker):
+			picker.color = colors[key]
+	var post: Dictionary = data.get("post", {})
+	for key in post.keys():
+		var value := float(post[key])
+		post_params[key] = value
+		var slider: HSlider = post_sliders.get(key)
+		if is_instance_valid(slider):
+			slider.set_value_no_signal(value)
+			var value_label: Label = post_value_labels.get(key)
+			if is_instance_valid(value_label):
+				value_label.text = "%.2f" % value
+
+func _add_weather_slider(parent: Control, y: float, text: String, param: String, min_value: float, max_value: float, step: float) -> void:
+	var name_label := label(text, 12, Color("#dbe8e2"))
+	name_label.position = Vector2(16, y + 1)
+	name_label.size = Vector2(96, 22)
+	parent.add_child(name_label)
+	var slider := HSlider.new()
+	slider.position = Vector2(112, y - 2)
+	slider.size = Vector2(188, 26)
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.value = float(weather_params.get(param, min_value))
+	slider.focus_mode = Control.FOCUS_NONE
+	parent.add_child(slider)
+	var value_label := label("%.2f" % slider.value, 10, Color("#9fe8ff"))
+	value_label.position = Vector2(306, y + 2)
+	value_label.size = Vector2(54, 20)
+	parent.add_child(value_label)
+	slider.value_changed.connect(func(value: float):
+		weather_params[param] = value
+		value_label.text = "%.2f" % value
+		weather_param_changed.emit(param, value)
+	)
+	weather_sliders[param] = slider
+	weather_value_labels[param] = value_label
+
+func _add_color_picker(parent: Control, y: float, text: String, param: String) -> void:
+	var name_label := label(text, 12, Color("#dbe8e2"))
+	name_label.position = Vector2(16, y + 2)
+	name_label.size = Vector2(96, 22)
+	parent.add_child(name_label)
+	var picker := ColorPickerButton.new()
+	picker.position = Vector2(112, y)
+	picker.size = Vector2(188, 26)
+	picker.color = weather_colors.get(param, Color.WHITE)
+	picker.focus_mode = Control.FOCUS_NONE
+	picker.color_changed.connect(func(color: Color):
+		weather_colors[param] = color
+		weather_color_changed.emit(param, color)
+	)
+	weather_color_pickers[param] = picker
+	parent.add_child(picker)
+
+func _add_post_slider(parent: Control, y: float, text: String, param: String, min_value: float, max_value: float, step: float) -> void:
+	var name_label := label(text, 12, Color("#dbe8e2"))
+	name_label.position = Vector2(16, y + 1)
+	name_label.size = Vector2(96, 22)
+	parent.add_child(name_label)
+	var slider := HSlider.new()
+	slider.position = Vector2(112, y - 2)
+	slider.size = Vector2(188, 26)
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.value = float(post_params.get(param, 1.0))
+	slider.focus_mode = Control.FOCUS_NONE
+	parent.add_child(slider)
+	var value_label := label("%.2f" % slider.value, 10, Color("#9fe8ff"))
+	value_label.position = Vector2(306, y + 2)
+	value_label.size = Vector2(54, 20)
+	parent.add_child(value_label)
+	slider.value_changed.connect(func(value: float):
+		post_params[param] = value
+		value_label.text = "%.2f" % value
+		post_process_changed.emit(param, value)
+	)
+	post_sliders[param] = slider
+	post_value_labels[param] = value_label
+
+func _build_talent_book() -> void:
+	talent_book = Control.new()
+	talent_book.position = Vector2.ZERO
+	talent_book.size = Vector2(1600, 900)
+	talent_book.z_index = 120
+	talent_book.visible = false
+	add_child(talent_book)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.02, 0.03, 0.62)
+	dim.position = Vector2.ZERO
+	dim.size = Vector2(1600, 900)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	talent_book.add_child(dim)
+	var box := Panel.new()
+	box.position = Vector2(430, 130)
+	box.size = Vector2(740, 640)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.02, 0.05, 0.06, 0.97)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.45, 0.85, 0.95, 0.72)
+	style.corner_radius_top_left = 10
+	style.corner_radius_top_right = 10
+	style.corner_radius_bottom_left = 10
+	style.corner_radius_bottom_right = 10
+	box.add_theme_stylebox_override("panel", style)
+	talent_book.add_child(box)
+	var title := label("已获天赋", 26, Color("#bff4ff"))
+	title.position = Vector2(28, 16)
+	box.add_child(title)
+	var close := Button.new()
+	close.text = "关闭"
+	close.position = Vector2(620, 16)
+	close.size = Vector2(92, 36)
+	close.theme = WOOD_THEME
+	close.add_theme_font_override("font", ui_font)
+	close.add_theme_font_size_override("font_size", 14)
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): talent_book.visible = false)
+	box.add_child(close)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(26, 68)
+	scroll.size = Vector2(688, 548)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	talent_book_list = VBoxContainer.new()
+	talent_book_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	talent_book_list.add_theme_constant_override("separation", 10)
+	scroll.add_child(talent_book_list)
+
+func show_talent_book(ids: Array, qualities: Array) -> void:
+	if not is_instance_valid(talent_book):
+		return
+	for child in talent_book_list.get_children():
+		child.queue_free()
+	var counts: Dictionary = {}
+	for i in mini(ids.size(), qualities.size()):
+		var key := "%s|%d" % [str(ids[i]), int(qualities[i])]
+		counts[key] = int(counts.get(key, 0)) + 1
+	var keys := counts.keys()
+	keys.sort()
+	if keys.is_empty():
+		var empty := label("本局还没有获得天赋。", 17, Color("#a9b8b5"))
+		empty.custom_minimum_size = Vector2(650, 44)
+		talent_book_list.add_child(empty)
+	else:
+		for key in keys:
+			var parts := str(key).split("|")
+			var id := parts[0]
+			var quality := int(parts[1])
+			var count := int(counts[key])
+			var data: Dictionary = upgrade_data.get(id, {})
+			var qcolor: Color = QUALITY_COLORS.get(quality, Color.WHITE)
+			var line := label("%s · %s  ×%d\n%s" % [str(data.get("name", id)), str(QUALITY_NAMES.get(quality, "白")), count, talent_desc(id, quality)], 15, qcolor)
+			line.custom_minimum_size = Vector2(650, 58)
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			talent_book_list.add_child(line)
+	talent_book.visible = true
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(fps_label) or not fps_label.visible:
+		return
+	fps_worst_ms = maxf(fps_worst_ms, delta * 1000.0)
+	fps_refresh_timer -= delta
+	if fps_refresh_timer <= 0.0:
+		fps_refresh_timer = 0.20
+		var fps := Engine.get_frames_per_second()
+		fps_label.text = "FPS %d  %.1fms" % [fps, fps_worst_ms]
+		fps_label.add_theme_color_override("font_color", Color("#ffb066") if fps_worst_ms > 25.0 else Color("#9fe8ff"))
+		fps_worst_ms = 0.0
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_F2 or event.physical_keycode == KEY_F2):
+		fps_visible = not fps_visible
+		if is_instance_valid(fps_label):
+			fps_label.visible = fps_visible
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_F1 or event.physical_keycode == KEY_F1):
 		if is_instance_valid(settings_panel):
 			settings_panel.visible = not settings_panel.visible
+		get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(talent_book) and talent_book.visible and event.is_action_pressed("ui_cancel"):
+		talent_book.visible = false
 		get_viewport().set_input_as_handled()
 		return
 	if dungeon_mode and event.is_action_pressed("ui_cancel") and not is_instance_valid(end_panel):
@@ -912,6 +1323,8 @@ func talent_desc(id: String, power: int) -> String:
 			return "追踪飞剑数量翻倍 %d 次（最多 5 层）" % q
 		"orbit_range":
 			return "绕剑直径 +%d%%，每圈容量同步增加" % (20 * q)
+		"scabbard_refill":
+			return "每 %d 秒向剑匣补充 1 把飞剑" % (7 - q)
 		"spirit_rate":
 			return "追踪飞剑频率 +%d%%" % int(round((pow(1.25, q) - 1.0) * 100.0))
 		"spirit_more":
@@ -956,22 +1369,60 @@ func _open_pause_menu() -> void:
 	add_child(pause_panel)
 	var box := Panel.new()
 	box.theme = WOOD_THEME
-	box.position = Vector2(600, 300)
-	box.size = Vector2(400, 270)
+	box.position = Vector2(600, 235)
+	box.size = Vector2(400, 430)
 	pause_panel.add_child(box)
 	var title := Label.new()
 	title.text = "暂 停"
-	title.position = Vector2(0, 28)
+	title.position = Vector2(0, 18)
 	title.size = Vector2(400, 46)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", ui_font)
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", Color("#ffe3a2"))
 	box.add_child(title)
+	var music_label := label("音乐", 15, Color("#dbe8e2"))
+	music_label.position = Vector2(52, 76)
+	music_label.size = Vector2(60, 24)
+	box.add_child(music_label)
+	var music_slider := HSlider.new()
+	music_slider.position = Vector2(118, 74)
+	music_slider.size = Vector2(230, 28)
+	music_slider.min_value = 0.0
+	music_slider.max_value = 1.0
+	music_slider.step = 0.01
+	music_slider.value = _audio_level("Music", 0.8)
+	music_slider.value_changed.connect(func(value: float):
+		var idx := AudioServer.get_bus_index("Music")
+		if idx >= 0:
+			AudioServer.set_bus_mute(idx, value <= 0.001)
+			AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(value, 0.001)))
+		_save_audio_settings(value, _audio_level("SFX", 0.8))
+	)
+	box.add_child(music_slider)
+	var sfx_label := label("音效", 15, Color("#dbe8e2"))
+	sfx_label.position = Vector2(52, 120)
+	sfx_label.size = Vector2(60, 24)
+	box.add_child(sfx_label)
+	var sfx_slider := HSlider.new()
+	sfx_slider.position = Vector2(118, 118)
+	sfx_slider.size = Vector2(230, 28)
+	sfx_slider.min_value = 0.0
+	sfx_slider.max_value = 1.0
+	sfx_slider.step = 0.01
+	sfx_slider.value = _audio_level("SFX", 0.8)
+	sfx_slider.value_changed.connect(func(value: float):
+		var idx := AudioServer.get_bus_index("SFX")
+		if idx >= 0:
+			AudioServer.set_bus_mute(idx, value <= 0.001)
+			AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(value, 0.001)))
+		_save_audio_settings(_audio_level("Music", 0.8), value)
+	)
+	box.add_child(sfx_slider)
 	var resume := Button.new()
 	resume.text = "继续游戏"
-	resume.position = Vector2(60, 100)
-	resume.size = Vector2(280, 56)
+	resume.position = Vector2(60, 186)
+	resume.size = Vector2(280, 48)
 	resume.theme = WOOD_THEME
 	resume.add_theme_font_override("font", ui_font)
 	resume.add_theme_font_size_override("font_size", 20)
@@ -979,8 +1430,8 @@ func _open_pause_menu() -> void:
 	box.add_child(resume)
 	var city := Button.new()
 	city.text = "返回洞府"
-	city.position = Vector2(60, 176)
-	city.size = Vector2(280, 56)
+	city.position = Vector2(60, 248)
+	city.size = Vector2(280, 48)
 	city.theme = WOOD_THEME
 	city.add_theme_font_override("font", ui_font)
 	city.add_theme_font_size_override("font_size", 20)
@@ -1139,6 +1590,8 @@ class DungeonMap extends Control:
 	var final_point := Vector2.ZERO
 	var mask: Node2D
 	var terrain_texture: ImageTexture
+	var map_grid := PackedByteArray()
+	var map_grid_size := Vector2i.ZERO
 	var terrain_bounds := Rect2()
 	var safe_center := Vector2.ZERO
 	var safe_radius := 0.0
@@ -1153,6 +1606,7 @@ class DungeonMap extends Control:
 
 	func rebuild_terrain() -> void:
 		terrain_texture = null
+		map_grid.clear()
 		if not is_instance_valid(mask) or path_points.size() < 2:
 			return
 		var half_width: float = float(mask.get("half_width"))
@@ -1186,12 +1640,15 @@ class DungeonMap extends Control:
 		var max_ty := ceili(max_p.y / cell_size) + 1
 		var grid_w := maxi(1, max_tx - min_tx)
 		var grid_h := maxi(1, max_ty - min_ty)
+		map_grid_size = Vector2i(grid_w, grid_h)
+		map_grid.resize(grid_w * grid_h)
 		terrain_bounds = Rect2(Vector2(min_tx, min_ty) * cell_size, Vector2(grid_w, grid_h) * cell_size)
 		var image := Image.create(grid_w, grid_h, false, Image.FORMAT_RGBA8)
 		for gy in grid_h:
 			for gx in grid_w:
 				var center := Vector2((min_tx + gx + 0.5) * cell_size, (min_ty + gy + 0.5) * cell_size)
 				var blocked: bool = mask.is_blocked_at(center, 0.0)
+				map_grid[gy * grid_w + gx] = 0 if blocked else 1
 				image.set_pixel(gx, gy, Color(1, 1, 1, 0.0) if blocked else Color(1, 1, 1, 1.0))
 		terrain_texture = ImageTexture.create_from_image(image)
 
@@ -1205,7 +1662,7 @@ class DungeonMap extends Control:
 			var draw_pos := area.position + (area.size - draw_size) * 0.5
 			draw_rect_area = Rect2(draw_pos, draw_size)
 			draw_texture_rect(terrain_texture, draw_rect_area, false, Color(0.78, 0.78, 0.78, 0.80))
-			draw_rect(draw_rect_area, Color(0.62, 0.64, 0.64, 0.58), false, 2.0)
+			_draw_map_edges(draw_rect_area)
 			if show_safe_zone and safe_radius > 0.0:
 				var safe_pos := draw_pos + (safe_center - terrain_bounds.position) * scale
 				draw_arc(safe_pos, safe_radius * scale, 0, TAU, 80, Color(0.45, 1.0, 0.55, 0.9), 2.0)
@@ -1217,6 +1674,27 @@ class DungeonMap extends Control:
 			var pp := draw_pos + (player.global_position - terrain_bounds.position) * scale
 			draw_circle(pp, 4.5, Color("#111414"))
 			draw_arc(pp, 7.0, 0, TAU, 16, Color(0.72, 0.74, 0.74, 0.7), 1.5)
+
+	func _draw_map_edges(area: Rect2) -> void:
+		if map_grid.size() < map_grid_size.x * map_grid_size.y or map_grid_size.x <= 0:
+			return
+		var cw := area.size.x / float(map_grid_size.x)
+		var ch := area.size.y / float(map_grid_size.y)
+		var edge_color := Color(0.84, 0.92, 0.92, 0.92)
+		for gy in map_grid_size.y:
+			for gx in map_grid_size.x:
+				if map_grid[gy * map_grid_size.x + gx] == 0:
+					continue
+				var p := area.position + Vector2(gx * cw, gy * ch)
+				var q := p + Vector2(cw, ch)
+				if gx <= 0 or map_grid[gy * map_grid_size.x + gx - 1] == 0:
+					draw_line(p, Vector2(p.x, q.y), edge_color, 2.6)
+				if gx >= map_grid_size.x - 1 or map_grid[gy * map_grid_size.x + gx + 1] == 0:
+					draw_line(Vector2(q.x, p.y), q, edge_color, 2.6)
+				if gy <= 0 or map_grid[(gy - 1) * map_grid_size.x + gx] == 0:
+					draw_line(p, Vector2(q.x, p.y), edge_color, 2.6)
+				if gy >= map_grid_size.y - 1 or map_grid[(gy + 1) * map_grid_size.x + gx] == 0:
+					draw_line(Vector2(p.x, q.y), q, edge_color, 2.6)
 
 class Minimap extends Control:
 	var world: ArenaWorld
@@ -1349,6 +1827,21 @@ class TalentSphere extends Control:
 		draw_arc(center, radius * 0.72, -0.7, 1.5, 40, Color(1, 1, 1, 0.16), 2.0)
 		if glyph:
 			draw_texture_rect(glyph, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false, Color(1, 1, 1, 0.92))
+
+class ScabbardIcon extends Control:
+	var stored := 0
+	var capacity := 10
+
+	func _draw() -> void:
+		var rect := Rect2(Vector2(2, 1), size - Vector2(4, 2))
+		draw_rect(rect, Color(0.04, 0.07, 0.08, 0.95))
+		draw_rect(rect, Color(0.72, 0.58, 0.28, 0.85), false, 1.5)
+		for i in 3:
+			var x := 6.0 + i * 5.5
+			draw_line(Vector2(x, 5), Vector2(x + 3.0, size.y - 5.0), Color(0.78, 0.86, 0.88, 0.78), 1.4)
+			draw_line(Vector2(x + 3.0, 5), Vector2(x, size.y - 5.0), Color(0.52, 0.62, 0.66, 0.65), 1.0)
+		if stored > 0:
+			draw_circle(Vector2(size.x - 5, 5), 2.0, Color(1.0, 0.82, 0.35, 0.95))
 
 class RuneDiamondIcon extends Control:
 	var phase := 0.0

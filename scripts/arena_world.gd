@@ -11,6 +11,17 @@ const FLOWERS := preload("res://tiles/16x16/flowers_red_1.png")
 const STUMP := preload("res://tiles/16x16/stump.png")
 const DUNGEON_FLOOR := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0048.png")
 const DUNGEON_FLOOR_ALT := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0049.png")
+const SAND_TILES := [
+	preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0048.png"),
+	preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0049.png"),
+	preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0050.png"),
+	preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0051.png"),
+	preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0052.png"),
+	preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0053.png"),
+]
+const SAND_CHEST := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0063.png")
+const SAND_CROSS := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0064.png")
+const SAND_TOMB := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0065.png")
 const STONE := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0014.png")
 const TORCH := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0029.png")
 const CRATE := preload("res://assets/kenney_tiny_dungeon/Tiles/tile_0063.png")
@@ -29,16 +40,29 @@ var world_seed := 9137
 var region_pixels := 48000.0
 var spawn_tile := Vector2i(600, 600)
 var chapter := 1
+var level_variant := 0
+const DESERT_TINTS := [
+	Color(0.88, 1.00, 1.26), Color(0.92, 0.96, 1.20), Color(0.84, 1.02, 1.24),
+	Color(0.80, 0.94, 1.30), Color(0.90, 0.90, 1.26), Color(0.95, 0.99, 1.16)
+]
 
-func setup(region_size: float, spawn_origin := Vector2.ZERO, chapter_index := 1) -> void:
+func setup(region_size: float, spawn_origin := Vector2.ZERO, chapter_index := 1, level_index := 1) -> void:
 	region_pixels = maxf(TILE, region_size)
 	spawn_tile = Vector2i(floori(spawn_origin.x / TILE), floori(spawn_origin.y / TILE))
 	chapter = clampi(chapter_index, 1, 5)
+	level_variant = (maxi(1, level_index) - 1) % 6
+
+var world_redraw_accum := 0.0
+const WORLD_REDRAW_INTERVAL := 1.0 / 30.0
 
 func _ready() -> void:
 	queue_redraw()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	world_redraw_accum += delta
+	if world_redraw_accum < WORLD_REDRAW_INTERVAL:
+		return
+	world_redraw_accum = 0.0
 	queue_redraw()
 
 func camera_center() -> Vector2:
@@ -74,6 +98,17 @@ func is_road(tx: int, ty: int) -> bool:
 	var road_x := 2.8 * sin(ty * 0.048 + 0.6) + 2.0 * sin(ty * 0.017 + 2.3)
 	return absf(ty - road_y) < 1.5 or absf(tx - road_x) < 1.4
 
+func desert_prop_kind(tx: int, ty: int) -> int:
+	if chapter != 1 or near_spawn(tx, ty):
+		return 0
+	var roll := hash2(tx, ty, 77 + level_variant * 13) % 1000
+	var threshold := 38 + level_variant * 3
+	if roll < 22:
+		return 1
+	if roll < threshold:
+		return 2 if roll % 2 == 0 else 3
+	return 0
+
 func near_spawn(tx: int, ty: int) -> bool:
 	return absi(tx - spawn_tile.x) <= 2 and absi(ty - spawn_tile.y) <= 2
 
@@ -93,7 +128,6 @@ func _draw() -> void:
 		for tx in range(start_x, end_x + 1):
 			var biome := biome_at_world(Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5))
 			draw_prop_tile(tx, ty, biome)
-	draw_fireflies(cam)
 
 func draw_floor_tile(tx: int, ty: int, biome: int) -> void:
 	var rect := Rect2(tx * TILE, ty * TILE, TILE, TILE)
@@ -106,17 +140,25 @@ func draw_floor_tile(tx: int, ty: int, biome: int) -> void:
 			draw_texture_rect(texture, rect, false)
 		1:
 			var h := hash2(tx, ty, 2)
-			var texture := DUNGEON_FLOOR if (tx + ty) % 7 != 0 else DUNGEON_FLOOR_ALT
-			var base_tint: Color = CHAPTER_TINTS[chapter - 1]
-			var floor_tint := base_tint if h % 3 != 0 else base_tint.darkened(0.10)
-			draw_texture_rect(texture, rect, false, floor_tint)
-			if tx % 5 == 0 or ty % 5 == 0:
-				draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE + TILE, ty * TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
-				draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE, ty * TILE + TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
-			if h % 4 == 0:
-				draw_rect(Rect2(tx * TILE + float(h % 56), ty * TILE + float((h >> 6) % 56), 7, 7), Color(0.26, 0.16, 0.10, 0.28))
-			if h % 13 == 0:
-				draw_line(Vector2(tx * TILE + 18, ty * TILE + 20), Vector2(tx * TILE + 52, ty * TILE + 60), Color(0.16, 0.09, 0.06, 0.45), 2.0)
+			if chapter == 1:
+				var sand_index := h % 2
+				if h % 17 == 0:
+					sand_index = 1
+				draw_texture_rect(SAND_TILES[sand_index], rect, false, DESERT_TINTS[level_variant])
+				if h % 11 == 0:
+					draw_circle(Vector2(tx * TILE + float(h % 54), ty * TILE + float((h >> 6) % 54)), 3.0, Color(0.34, 0.20, 0.10, 0.20))
+			else:
+				var texture := DUNGEON_FLOOR if (tx + ty) % 7 != 0 else DUNGEON_FLOOR_ALT
+				var base_tint: Color = CHAPTER_TINTS[chapter - 1]
+				var floor_tint := base_tint if h % 3 != 0 else base_tint.darkened(0.10)
+				draw_texture_rect(texture, rect, false, floor_tint)
+				if tx % 5 == 0 or ty % 5 == 0:
+					draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE + TILE, ty * TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
+					draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE, ty * TILE + TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
+				if h % 4 == 0:
+					draw_rect(Rect2(tx * TILE + float(h % 56), ty * TILE + float((h >> 6) % 56), 7, 7), Color(0.26, 0.16, 0.10, 0.28))
+				if h % 13 == 0:
+					draw_line(Vector2(tx * TILE + 18, ty * TILE + 20), Vector2(tx * TILE + 52, ty * TILE + 60), Color(0.16, 0.09, 0.06, 0.45), 2.0)
 		_:
 			var h := hash2(tx, ty, 3)
 			var texture := FORGE_FLOOR if (tx * 3 + ty) % 11 != 0 else FORGE_FLOOR_ALT
@@ -156,6 +198,19 @@ func draw_prop_tile(tx: int, ty: int, biome: int) -> void:
 			elif roll < 50:
 				draw_texture_rect(STUMP, Rect2(center - Vector2(27, 27), Vector2(54, 54)), false)
 		1:
+			if chapter == 1:
+				var kind := desert_prop_kind(tx, ty)
+				match kind:
+					1:
+						draw_circle(Vector2(center.x, center.y + 24), 30, Color(0.18, 0.10, 0.04, 0.24))
+						draw_texture_rect(SAND_CHEST, Rect2(center - Vector2(34, 34), Vector2(68, 68)), false, Color(1.0, 0.93, 0.78))
+					2:
+						draw_circle(Vector2(center.x, center.y + 24), 25, Color(0.18, 0.10, 0.04, 0.24))
+						draw_texture_rect(SAND_CROSS, Rect2(center - Vector2(32, 32), Vector2(64, 64)), false, Color(0.88, 0.90, 0.86))
+					3:
+						draw_circle(Vector2(center.x, center.y + 24), 27, Color(0.18, 0.10, 0.04, 0.24))
+						draw_texture_rect(SAND_TOMB, Rect2(center - Vector2(32, 32), Vector2(64, 64)), false, Color(0.90, 0.82, 0.68))
+				return
 			var roll := hash2(tx, ty, 9) % 1000
 			if roll < 55:
 				draw_rect(Rect2(center + Vector2(-44, 30), Vector2(88, 22)), Color(0, 0, 0, 0.32))

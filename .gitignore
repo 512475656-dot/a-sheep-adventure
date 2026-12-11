@@ -7,3 +7,4 @@ proof/
 *.TMP
 .DS_Store
 Thumbs.db
+addons/noise4d/bin/~*
