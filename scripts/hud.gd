@@ -14,7 +14,13 @@ signal weather_color_changed(param: String, color: Color)
 signal post_process_changed(param: String, value: float)
 signal weather_save_requested
 
-const WOOD_THEME = preload("res://addons/pixel_ui/themes/wood.tres")
+const WOOD_THEME = preload("res://assets/ui/modern_theme.tres")
+const UiKit = preload("res://scripts/ui_kit.gd")
+const DashIndicatorScript = preload("res://scripts/widgets/dash_indicator.gd")
+const ScabbardStripScript = preload("res://scripts/widgets/scabbard_strip.gd")
+const RuneDiamondScript = preload("res://scripts/widgets/rune_diamond_icon.gd")
+const BarMeterScript = preload("res://scripts/widgets/bar_meter.gd")
+const UiLabelScript = preload("res://scripts/widgets/ui_label.gd")
 const FogOfWarScript = preload("res://scripts/fog_of_war.gd")
 const BAR_RED = preload("res://addons/pixel_ui/bars/bar_red.png")
 const BAR_GREEN = preload("res://addons/pixel_ui/bars/bar_green.png")
@@ -42,7 +48,7 @@ var kill_label: Label
 var boss_stage_label: Label
 var distance_label: Label
 var weapon_label: Label
-var orbit_weapon_name := "雷鸣剑"
+var orbit_weapon_name := "雷鸣"
 var orbit_weapon_tint := Color("#7fc8ff")
 var skin_buttons: Dictionary = {}
 var skin_panel: Control
@@ -50,17 +56,23 @@ var blade_label: Label
 var strength_label: Label
 var spirit_label: Label
 var hp_text_label: Label
-var scabbard_icon: ScabbardIcon
-var scabbard_label: Label
+var scabbard_strip: Control
+var dash_indicator: Control
 var xp_text_label: Label
 var player_level_label: Label
 var boss_bar: ProgressBar
 var boss_name_label: Label
+var boss_hp_label: Label
+var boss_hp_template := "%d/%d"
 var dungeon_label: Label
+var run_info_panel: Panel
+var run_info_sub_label: Label
 var interact_label: Label
 var interact_panel: Panel
 var controls_panel: Panel
 var rune_skill_panel: Panel
+var vitals_panel: Panel
+var talent_button: Button
 var rune_charge_label: Label
 var rune_cd_label: Label
 var vfx_test_button: Button
@@ -119,12 +131,12 @@ var world_map: Control
 var minimap: Control
 var talent_book: Control
 var talent_book_list: VBoxContainer
-var ui_font: SystemFont
+var ui_font: Font
 var player: EmberPlayer
 var world: ArenaWorld
 
 var upgrade_data := {
-	"rapid":{"name":"疾速机芯","desc":"射速 +24%","icon":"»"},
+	"rapid":{"name":"疾速机芯","desc":"射速 +24%，环绕剑转速 +8%","icon":"»"},
 	"power":{"name":"余烬弹芯","desc":"伤害 +28%","icon":"◆"},
 	"multishot":{"name":"连射棱镜","desc":"普攻射速 +1 段，弹幕更密集","icon":"≡"},
 	"multi_fan":{"name":"疾风箭幕","desc":"普攻射速 +2 段，单发伤害 -10%","icon":"≋"},
@@ -150,6 +162,9 @@ var upgrade_data := {
 	"poison_thunder":{"name":"阴雷","desc":"中毒目标每次毒伤引发一次落雷","icon":"☇"},
 	"poison_gas":{"name":"蚀骨毒瘴","desc":"蓄力技能改为鼠标位置释放 5 秒毒气","icon":"☠"},
 	"dash_thunder":{"name":"冲刺引雷","desc":"冲刺时对最近的一个敌人落雷","icon":"ϟ"},
+	"death_explosion":{"name":"爆裂余烬","desc":"小怪死亡时引爆火焰，对周围造成范围伤害","icon":"✹"},
+	"chain_lightning":{"name":"连锁闪电","desc":"绕剑命中时 10%-50% 概率释放弹射闪电","icon":"ϟ"},
+	"lightning_amp":{"name":"雷法共鸣","desc":"所有闪电的触发概率提高 20%","icon":"⚡"},
 	"dash_charge":{"name":"连续冲刺","desc":"每层 +1 次无 CD 连续冲刺；最多 5 层","icon":"»"},
 	"dash_light":{"name":"轻盈步伐","desc":"冲刺冷却减半，可叠加，最低 25%","icon":"➤"},
 	"dash_distance":{"name":"疾影距离","desc":"冲刺距离每层 +10%，最多 5 层","icon":"→"},
@@ -165,6 +180,7 @@ var upgrade_data := {
 	"orbit_radius":{"name":"轨道扩容","desc":"绕剑直径提升 20%/40%/60%/80%，每圈可容纳剑数同步增加","icon":"◯"},
 	"scabbard_refill":{"name":"无限续杯","desc":"每 6 秒向剑匣补充 1 把飞剑；蓝/紫/金依次缩短到 5/4/3 秒","icon":"∞"},
 	"spirit_rate":{"name":"剑灵疾风","desc":"飞剑频率 +25%","icon":"≫"},
+	"spirit_haste":{"name":"剑灵归心","desc":"追踪飞剑冷却 -20%，最多 -80%","icon":"≪"},
 	"spirit_power":{"name":"剑灵锋锐","desc":"飞剑伤害 +30%","icon":"✧"},
 	"spirit_more":{"name":"剑灵分身","desc":"追踪飞剑数量 +2","icon":"✦"},
 	"spirit_bounce":{"name":"轮回剑意","desc":"追踪剑弹射次数 +1","icon":"↻"},
@@ -180,9 +196,18 @@ func _ready() -> void:
 	layer = 3
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ensure_audio_buses()
-	ui_font = SystemFont.new()
-	ui_font.font_names = PackedStringArray(["Microsoft YaHei", "Microsoft JhengHei", "Noto Sans CJK SC"])
+	ui_font = preload("res://assets/fonts/NotoSansSC-Bold.otf")
 	build_ui()
+	get_viewport().size_changed.connect(_layout_hud)
+	if OS.get_cmdline_user_args().has("save_hud_layout"):
+		_save_hud_layout()
+		get_tree().quit()
+		return
+	if OS.get_cmdline_user_args().has("sync_hud_layout_styles"):
+		_sync_hud_layout_styles()
+		get_tree().quit()
+		return
+	_apply_hud_layout()
 	fps_label = label("FPS 60", 18, Color("#9fe8ff"))
 	fps_label.position = Vector2(18, 12)
 	fps_label.z_index = 200
@@ -267,8 +292,9 @@ func _save_audio_settings(music: float, sfx: float) -> void:
 	cfg.save(_audio_settings_path())
 
 func label(text: String, size := 12, color := Color.WHITE) -> Label:
-	var l := Label.new()
+	var l := UiLabelScript.new()
 	l.text = text
+	l.font_px = size
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.02, 0.92))
@@ -292,77 +318,46 @@ func tex_bar(texture: Texture2D, tint := Color.WHITE) -> StyleBoxTexture:
 
 func build_ui() -> void:
 	var panel := Panel.new()
-	panel.position = Vector2(560, 806)
-	panel.size = Vector2(480, 76)
-	var hp_style := StyleBoxFlat.new()
-	hp_style.bg_color = Color(0.02, 0.05, 0.06, 0.82)
-	hp_style.border_width_left = 2
-	hp_style.border_width_top = 2
-	hp_style.border_width_right = 2
-	hp_style.border_width_bottom = 2
-	hp_style.border_color = Color(0.45, 0.85, 0.95, 0.65)
-	hp_style.corner_radius_top_left = 10
-	hp_style.corner_radius_top_right = 10
-	hp_style.corner_radius_bottom_left = 10
-	hp_style.corner_radius_bottom_right = 10
-	panel.add_theme_stylebox_override("panel", hp_style)
+	vitals_panel = panel
+	panel.position = Vector2(536, 786)
+	panel.size = Vector2(528, 98)
+	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(panel)
-	var inner := ColorRect.new()
-	inner.position = Vector2(8, 8)
-	inner.size = Vector2(464, 60)
-	inner.color = Color(0.03, 0.06, 0.07, 0.72)
-	panel.add_child(inner)
-	hp_bar = ProgressBar.new()
-	hp_bar.position = Vector2(16, 10)
-	hp_bar.size = Vector2(430, 16)
+	hp_bar = BarMeterScript.new()
+	hp_bar.name = "HpBar"
+	hp_bar.position = Vector2(16, 32)
+	hp_bar.size = Vector2(496, 26)
 	hp_bar.max_value = 100
 	hp_bar.value = 100
 	hp_bar.show_percentage = false
-	var hp_bg := StyleBoxFlat.new()
-	hp_bg.bg_color = Color(0.07, 0.09, 0.10, 0.96)
-	hp_bg.corner_radius_top_left = 3
-	hp_bg.corner_radius_top_right = 3
-	hp_bg.corner_radius_bottom_left = 3
-	hp_bg.corner_radius_bottom_right = 3
-	hp_bar.add_theme_stylebox_override("background", hp_bg)
-	hp_bar.add_theme_stylebox_override("fill", tex_bar(BAR_RED))
+	# Keep the native minimum size tiny so the bar obeys the layout scene.
+	hp_bar.add_theme_font_size_override("font_size", 1)
+	# Colours come from BarMeter's exported properties (or the layout scene).
 	panel.add_child(hp_bar)
-	hp_text_label = label("生命 100/100", 12, Color("#fff1e8"))
-	hp_text_label.position = Vector2(16, 9)
-	hp_text_label.size = Vector2(430, 18)
+	hp_text_label = label("生命 100/100", 13, Color("#14181B"))
+	hp_text_label.name = "HpText"
+	hp_text_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.55))
+	hp_text_label.add_theme_constant_override("outline_size", 2)
+	hp_text_label.position = Vector2(16, 35)
+	hp_text_label.size = Vector2(496, 20)
 	hp_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hp_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(hp_text_label)
-	var scabbard_panel := Panel.new()
-	scabbard_panel.position = Vector2(480, 806)
-	scabbard_panel.size = Vector2(66, 66)
-	var scabbard_style := StyleBoxFlat.new()
-	scabbard_style.bg_color = Color(0.02, 0.05, 0.06, 0.82)
-	scabbard_style.border_width_left = 2
-	scabbard_style.border_width_top = 2
-	scabbard_style.border_width_right = 2
-	scabbard_style.border_width_bottom = 2
-	scabbard_style.border_color = Color(0.45, 0.85, 0.95, 0.65)
-	scabbard_style.corner_radius_top_left = 8
-	scabbard_style.corner_radius_top_right = 8
-	scabbard_style.corner_radius_bottom_left = 8
-	scabbard_style.corner_radius_bottom_right = 8
-	scabbard_panel.add_theme_stylebox_override("panel", scabbard_style)
-	add_child(scabbard_panel)
-	scabbard_icon = ScabbardIcon.new()
-	scabbard_icon.position = Vector2(8, 2)
-	scabbard_icon.size = Vector2(50, 46)
-	scabbard_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	scabbard_panel.add_child(scabbard_icon)
-	scabbard_label = label("0/10", 10, Color("#ffd478"))
-	scabbard_label.position = Vector2(0, 48)
-	scabbard_label.size = Vector2(66, 14)
-	scabbard_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	scabbard_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	scabbard_panel.add_child(scabbard_label)
+	scabbard_strip = ScabbardStripScript.new()
+	scabbard_strip.name = "Scabbard"
+	scabbard_strip.position = Vector2(16, 64)
+	scabbard_strip.size = Vector2(496, 8)
+	scabbard_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(scabbard_strip)
+	dash_indicator = DashIndicatorScript.new()
+	dash_indicator.name = "Dash"
+	dash_indicator.position = Vector2(16, 12)
+	dash_indicator.size = Vector2(496, 14)
+	dash_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(dash_indicator)
 	xp_bar = ProgressBar.new()
-	xp_bar.position = Vector2(16, 40)
-	xp_bar.size = Vector2(430, 5)
+	xp_bar.position = Vector2(16, 78)
+	xp_bar.size = Vector2(496, 4)
 	xp_bar.max_value = 30
 	xp_bar.value = 0
 	xp_bar.show_percentage = false
@@ -370,12 +365,6 @@ func build_ui() -> void:
 	xp_bar.add_theme_stylebox_override("background", tex_bar(PROGRESS_BG))
 	xp_bar.add_theme_stylebox_override("fill", tex_bar(BAR_GREEN))
 	panel.add_child(xp_bar)
-	player_level_label = label("第 1 关", 11, Color("#ffd478"))
-	player_level_label.position = Vector2(16, 49)
-	panel.add_child(player_level_label)
-	xp_text_label = label("天赋 ×0", 11, Color("#bfe8a8"))
-	xp_text_label.position = Vector2(110, 48)
-	panel.add_child(xp_text_label)
 	weapon_label = label("余烬短剑", 14, Color("#ffd788"))
 	weapon_label.position = Vector2(246, 8)
 	weapon_label.visible = false
@@ -421,36 +410,43 @@ func build_ui() -> void:
 	auto_label.visible = false
 	panel.add_child(auto_label)
 	boss_name_label = label("", 12, Color("#ffd9a0"))
-	boss_name_label.position = Vector2(550, 8)
-	boss_name_label.size = Vector2(500, 16)
+	boss_name_label.position = Vector2(546, 38)
+	boss_name_label.size = Vector2(360, 18)
+	boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	boss_name_label.visible = false
 	add_child(boss_name_label)
-	dungeon_label = label("", 18, Color("#ffe3a2"))
-	dungeon_label.position = Vector2(650, 50)
-	dungeon_label.size = Vector2(300, 30)
+	run_info_panel = Panel.new()
+	run_info_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	run_info_panel.position = Vector2(330, 14)
+	run_info_panel.size = Vector2(200, 46)
+	run_info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	run_info_panel.visible = false
+	add_child(run_info_panel)
+	dungeon_label = label("", 14, Color("#F2E7CE"))
+	dungeon_label.name = "Title"
+	dungeon_label.position = Vector2(0, 6)
+	dungeon_label.size = Vector2(200, 20)
 	dungeon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dungeon_label.visible = false
-	add_child(dungeon_label)
+	run_info_panel.add_child(dungeon_label)
+	run_info_sub_label = label("", 11, Color("#9FB0AC"))
+	run_info_sub_label.name = "Sub"
+	run_info_sub_label.position = Vector2(0, 26)
+	run_info_sub_label.size = Vector2(200, 16)
+	run_info_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	run_info_sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	run_info_sub_label.visible = false
+	run_info_panel.add_child(run_info_sub_label)
 	interact_panel = Panel.new()
 	interact_panel.position = Vector2(600, 730)
 	interact_panel.size = Vector2(280, 44)
 	interact_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	interact_panel.z_index = 60
 	interact_panel.visible = false
-	var interact_style := StyleBoxFlat.new()
-	interact_style.bg_color = Color(0.02, 0.05, 0.06, 0.72)
-	interact_style.border_width_left = 2
-	interact_style.border_width_top = 2
-	interact_style.border_width_right = 2
-	interact_style.border_width_bottom = 2
-	interact_style.border_color = Color(0.55, 0.88, 0.95, 0.55)
-	interact_style.corner_radius_top_left = 8
-	interact_style.corner_radius_top_right = 8
-	interact_style.corner_radius_bottom_left = 8
-	interact_style.corner_radius_bottom_right = 8
-	interact_panel.add_theme_stylebox_override("panel", interact_style)
+	interact_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(interact_panel)
 	interact_label = label("", 18, Color("#ffe3a2"))
+	interact_label.name = "Text"
 	interact_label.position = Vector2(0, 8)
 	interact_label.size = Vector2(280, 28)
 	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -461,20 +457,11 @@ func build_ui() -> void:
 	controls_panel.size = Vector2(430, 58)
 	controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls_panel.z_index = 60
-	var controls_style := StyleBoxFlat.new()
-	controls_style.bg_color = Color(0.02, 0.05, 0.06, 0.48)
-	controls_style.border_width_left = 2
-	controls_style.border_width_top = 2
-	controls_style.border_width_right = 2
-	controls_style.border_width_bottom = 2
-	controls_style.border_color = Color(0.55, 0.78, 0.72, 0.35)
-	controls_style.corner_radius_top_left = 6
-	controls_style.corner_radius_top_right = 6
-	controls_style.corner_radius_bottom_left = 6
-	controls_style.corner_radius_bottom_right = 6
+	var controls_style := StyleBoxEmpty.new()
 	controls_panel.add_theme_stylebox_override("panel", controls_style)
 	add_child(controls_panel)
 	var controls_label := label("WASD 移动  |  鼠标瞄准\nSPACE 冲刺   左键蓄力   E 交互   M 地图   F1 设置", 13, Color("#dbe8e2"))
+	controls_label.name = "Text"
 	controls_label.position = Vector2(12, 7)
 	controls_label.size = Vector2(406, 44)
 	controls_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -483,37 +470,30 @@ func build_ui() -> void:
 	controls_label.add_theme_constant_override("shadow_offset_y", 1)
 	controls_panel.add_child(controls_label)
 	rune_skill_panel = Panel.new()
-	rune_skill_panel.position = Vector2(1052, 804)
-	rune_skill_panel.size = Vector2(82, 82)
+	rune_skill_panel.position = Vector2(1078, 786)
+	rune_skill_panel.size = Vector2(84, 98)
 	rune_skill_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var rune_style := StyleBoxFlat.new()
-	rune_style.bg_color = Color(0.02, 0.05, 0.06, 0.78)
-	rune_style.border_width_left = 2
-	rune_style.border_width_top = 2
-	rune_style.border_width_right = 2
-	rune_style.border_width_bottom = 2
-	rune_style.border_color = Color(0.45, 0.85, 0.95, 0.65)
-	rune_style.corner_radius_top_left = 8
-	rune_style.corner_radius_top_right = 8
-	rune_style.corner_radius_bottom_left = 8
-	rune_style.corner_radius_bottom_right = 8
+	var rune_style := StyleBoxEmpty.new()
 	rune_skill_panel.add_theme_stylebox_override("panel", rune_style)
 	add_child(rune_skill_panel)
-	var rune_icon := RuneDiamondIcon.new()
-	rune_icon.position = Vector2(15, 2)
+	var rune_icon := RuneDiamondScript.new()
+	rune_icon.name = "Icon"
+	rune_icon.position = Vector2(16, 4)
 	rune_icon.size = Vector2(52, 52)
 	rune_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rune_skill_panel.add_child(rune_icon)
 	rune_cd_label = label("", 18, Color("#ffffff"))
-	rune_cd_label.position = Vector2(0, 22)
-	rune_cd_label.size = Vector2(82, 28)
+	rune_cd_label.name = "Cooldown"
+	rune_cd_label.position = Vector2(0, 28)
+	rune_cd_label.size = Vector2(84, 28)
 	rune_cd_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rune_cd_label.visible = false
 	rune_cd_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rune_skill_panel.add_child(rune_cd_label)
 	rune_charge_label = label("2/2", 13, Color("#bff4ff"))
-	rune_charge_label.position = Vector2(0, 55)
-	rune_charge_label.size = Vector2(82, 20)
+	rune_charge_label.name = "Charges"
+	rune_charge_label.position = Vector2(0, 62)
+	rune_charge_label.size = Vector2(84, 20)
 	rune_charge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rune_charge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rune_skill_panel.add_child(rune_charge_label)
@@ -642,10 +622,16 @@ func build_ui() -> void:
 	_add_post_slider(settings_panel, 772, "饱和", "saturation", 0.0, 1.8, 0.01)
 	_add_post_slider(settings_panel, 800, "色相", "hue_shift", -180.0, 180.0, 1.0)
 	bag_root = Control.new()
-	bag_root.position = Vector2(1240, 16)
-	bag_root.size = Vector2(350, 44)
+	bag_root.position = Vector2(1150, 12)
+	bag_root.size = Vector2(424, 40)
 	bag_root.visible = false
 	add_child(bag_root)
+	var bag_plate := Panel.new()
+	bag_plate.position = Vector2(-12, -6)
+	bag_plate.size = Vector2(432, 46)
+	bag_plate.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	bag_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bag_root.add_child(bag_plate)
 	var gold_icon := TextureRect.new()
 	gold_icon.texture = ICON_COIN
 	gold_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -654,6 +640,7 @@ func build_ui() -> void:
 	gold_icon.size = Vector2(24, 24)
 	bag_root.add_child(gold_icon)
 	bag_gold_label = label("0", 15, Color("#ffd36b"))
+	bag_gold_label.name = "Gold"
 	bag_gold_label.position = Vector2(28, 4)
 	bag_gold_label.size = Vector2(50, 24)
 	bag_root.add_child(bag_gold_label)
@@ -669,22 +656,32 @@ func build_ui() -> void:
 		icon.size = Vector2(32, 32)
 		bag_root.add_child(icon)
 		var slot_label := label("0", 15, Color("#e6f2eb"))
+		slot_label.name = "Mat%d" % (i + 1)
 		slot_label.position = Vector2(ix + 36, 6)
 		slot_label.size = Vector2(44, 24)
 		bag_root.add_child(slot_label)
 		bag_slots.append(slot_label)
-	boss_bar = ProgressBar.new()
-	boss_bar.position = Vector2(550, 26)
-	boss_bar.size = Vector2(500, 12)
+	boss_bar = BarMeterScript.new()
+	boss_bar.position = Vector2(546, 18)
+	boss_bar.size = Vector2(528, 14)
 	boss_bar.show_percentage = false
+	boss_bar.add_theme_font_size_override("font_size", 1)
 	boss_bar.visible = false
-	boss_bar.add_theme_stylebox_override("background", tex_bar(PROGRESS_BG))
-	boss_bar.add_theme_stylebox_override("fill", tex_bar(BAR_RED))
+	boss_bar.corner_radius = 3
 	add_child(boss_bar)
+	boss_hp_label = label("0/0", 12, Color("#14181B"))
+	boss_hp_label.name = "BossHp"
+	boss_hp_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.5))
+	boss_hp_label.add_theme_constant_override("outline_size", 2)
+	boss_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	boss_hp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_hp_label.visible = false
+	add_child(boss_hp_label)
 	map_frame = Panel.new()
 	map_frame.position = Vector2(1452, 10)
 	map_frame.size = Vector2(136, 142)
-	map_frame.theme = WOOD_THEME
+	map_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(map_frame)
 	minimap = Minimap.new()
 	minimap.font = ui_font
@@ -700,19 +697,333 @@ func build_ui() -> void:
 	dungeon_map.font = ui_font
 	dungeon_map.visible = false
 	add_child(dungeon_map)
-	var talent_button := Button.new()
-	talent_button.position = Vector2(1432, 820)
-	talent_button.size = Vector2(150, 44)
-	talent_button.text = "已获天赋"
-	talent_button.theme = WOOD_THEME
-	talent_button.add_theme_font_override("font", ui_font)
-	talent_button.add_theme_font_size_override("font_size", 14)
-	talent_button.focus_mode = Control.FOCUS_NONE
+	talent_button = Button.new()
+	talent_button.position = Vector2(1432, 813)
+	talent_button.size = Vector2(48, 48)
+	talent_button.theme = null
 	talent_button.z_index = 80
+	talent_button.tooltip_text = "已获天赋"
+	UiKit.dress_icon_button(talent_button, Color("#7FE6B0"))
+	var talent_icon := TextureRect.new()
+	talent_icon.name = "Icon"
+	talent_icon.texture = ICON_STAR
+	talent_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	talent_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	talent_icon.position = Vector2(12, 12)
+	talent_icon.size = Vector2(24, 24)
+	talent_icon.modulate = Color("#7FE6B0")
+	talent_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	talent_button.add_child(talent_icon)
+	talent_button.mouse_entered.connect(func(): talent_icon.modulate = Color.WHITE)
+	talent_button.mouse_exited.connect(func(): talent_icon.modulate = Color("#7FE6B0"))
+	talent_button.add_theme_font_override("font", ui_font)
 	talent_button.pressed.connect(func(): talent_book_requested.emit())
 	add_child(talent_button)
 	_build_talent_book()
 	update_minimap_refs()
+	_track_layout([
+		["Vitals", vitals_panel],
+		["Rune", rune_skill_panel],
+		["RunInfo", run_info_panel],
+		["BossBar", boss_bar],
+		["BossName", boss_name_label],
+		["BossHp", boss_hp_label],
+		["Currency", bag_root],
+		["Controls", controls_panel],
+		["Interact", interact_panel],
+		["MapFrame", map_frame],
+		["Talent", talent_button],
+	])
+	_layout_hud()
+
+## Single source of truth for the persistent HUD geometry.
+## Bottom row (left to right): rune skill | vitals card | talent button, all
+## sharing one bottom margin and one height. Top row (left to right): minimap |
+## run info | boss bar | currency, all sharing one top margin.
+func _layout_hud() -> void:
+	if layout_override:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x < 320.0 or vp.y < 240.0:
+		return
+	var margin := 16.0
+	var bottom := vp.y - margin
+	var card_h := 88.0
+	var card_w := 528.0
+	var rune_w := 84.0
+	var gap := 12.0
+	var btn_w := 48.0
+	var btn_h := 48.0
+	var total := rune_w + gap + card_w + gap + btn_w
+	var left := floorf((vp.x - total) * 0.5)
+	if is_instance_valid(rune_skill_panel):
+		rune_skill_panel.position = Vector2(left, bottom - card_h)
+		rune_skill_panel.size = Vector2(rune_w, card_h)
+	if is_instance_valid(vitals_panel):
+		vitals_panel.position = Vector2(left + rune_w + gap, bottom - card_h)
+		vitals_panel.size = Vector2(card_w, card_h)
+	if is_instance_valid(talent_button):
+		talent_button.position = Vector2(left + rune_w + gap + card_w + gap, bottom - card_h + (card_h - btn_h) * 0.5)
+	if is_instance_valid(controls_panel):
+		controls_panel.position = Vector2(margin, bottom - controls_panel.size.y)
+	# --- top row ---
+	var top := 14.0
+	var map_top := 56.0
+	if is_instance_valid(map_frame):
+		map_frame.position = Vector2(margin, map_top)
+	if is_instance_valid(minimap) and is_instance_valid(map_frame):
+		minimap.position = Vector2(map_frame.position.x + 5.0, map_top + 5.0)
+	if is_instance_valid(dungeon_map):
+		dungeon_map.position = Vector2(margin - 2.0, map_top)
+	var info_x := margin
+	if is_instance_valid(dungeon_map) and dungeon_map.visible:
+		info_x = dungeon_map.position.x + dungeon_map.size.x + 12.0
+	elif is_instance_valid(map_frame):
+		info_x = map_frame.position.x + map_frame.size.x + 16.0
+	if is_instance_valid(run_info_panel):
+		run_info_panel.position = Vector2(info_x, top)
+	var boss_x := info_x + (run_info_panel.size.x if is_instance_valid(run_info_panel) else 200.0) + 16.0
+	var boss_w := vp.x - 26.0 - 424.0 - 16.0 - boss_x
+	if boss_w < 240.0:
+		boss_w = 240.0
+	if is_instance_valid(boss_bar):
+		boss_bar.position = Vector2(boss_x, top)
+		boss_bar.size = Vector2(boss_w, 14.0)
+	if is_instance_valid(boss_name_label):
+		boss_name_label.position = Vector2(boss_x, top + 18.0)
+		boss_name_label.size = Vector2(boss_w, 18.0)
+	if is_instance_valid(bag_root):
+		bag_root.position = Vector2(vp.x - 26.0 - bag_root.size.x, top + 6.0)
+	if is_instance_valid(interact_panel):
+		interact_panel.position = Vector2((vp.x - interact_panel.size.x) * 0.5, bottom - card_h - 56.0)
+
+# --- Editable layout -------------------------------------------------------
+# The persistent HUD is still assembled in code, but every top level block is
+# registered here so the geometry can live in an ordinary Godot scene that you
+# can open, drag, resize and stretch in the 2D editor. Save that scene and the
+# HUD adopts it on the next launch (`-- ignore_hud_layout` bypasses it, and
+# `-- save_hud_layout` re-dumps the current geometry).
+const HUD_LAYOUT_PATH := "res://ui/hud_layout.tscn"
+var layout_roots: Array = []
+var layout_override := false
+
+
+func _track_layout(entries: Array) -> void:
+	for entry in entries:
+		var key: String = entry[0]
+		var node = entry[1]
+		if is_instance_valid(node) and node is Control:
+			node.name = key
+			layout_roots.append(node)
+
+
+func _apply_hud_layout() -> void:
+	if OS.get_cmdline_user_args().has("ignore_hud_layout"):
+		return
+	if not ResourceLoader.exists(HUD_LAYOUT_PATH):
+		return
+	var packed: PackedScene = load(HUD_LAYOUT_PATH)
+	if packed == null:
+		return
+	var root := packed.instantiate()
+	for node in layout_roots:
+		var src := root.get_node_or_null(NodePath(node.name))
+		if src is Control:
+			_copy_layout(src, node)
+	# The scene's BossHp text doubles as the label template ("生命值 1730/2400").
+	var boss_src := root.get_node_or_null(NodePath("BossHp"))
+	if boss_src is Label and not str(boss_src.text).is_empty():
+		boss_hp_template = str(boss_src.text)
+	root.queue_free()
+	layout_override = true
+	_pin_map_widgets()
+
+
+## One editable map block (MapFrame) drives both map widgets.
+func _pin_map_widgets() -> void:
+	if not is_instance_valid(map_frame):
+		return
+	if is_instance_valid(minimap):
+		minimap.position = map_frame.position + Vector2(5, 5)
+		minimap.size = Vector2(maxf(40.0, map_frame.size.x - 10.0), maxf(40.0, map_frame.size.y - 10.0))
+	if is_instance_valid(dungeon_map):
+		dungeon_map.position = map_frame.position + Vector2(2, 2)
+		dungeon_map.size = Vector2(maxf(60.0, map_frame.size.x - 4.0), maxf(60.0, map_frame.size.y - 4.0))
+
+
+func _copy_layout(src: Node, dst: Node) -> void:
+	if src is Control and dst is Control:
+		dst.position = src.position
+		dst.size = src.size
+		dst.scale = src.scale
+		# Colours and styleboxes live in the layout scene too, so editing a bar's
+		# colour in the 2D editor changes it in game.
+		_copy_style_node(src, dst)
+	# Text: size, outline and colours are all edited through the Label's theme
+	# overrides in the inspector, and they are applied here at boot.
+	if src is Label and dst is Label:
+		if src.has_theme_font_size_override("font_size"):
+			dst.add_theme_font_size_override("font_size", src.get_theme_font_size("font_size"))
+		if src.has_theme_constant_override("outline_size"):
+			dst.add_theme_constant_override("outline_size", src.get_theme_constant("outline_size"))
+		if src.has_theme_color_override("font_outline_color"):
+			dst.add_theme_color_override("font_outline_color", src.get_theme_color("font_outline_color"))
+		if src.has_theme_color_override("font_color"):
+			dst.add_theme_color_override("font_color", src.get_theme_color("font_color"))
+		if src.has_theme_color_override("font_shadow_color"):
+			dst.add_theme_color_override("font_shadow_color", src.get_theme_color("font_shadow_color"))
+	for child in src.get_children():
+		var match_node := dst.get_node_or_null(NodePath(str(child.name)))
+		if match_node:
+			_copy_layout(child, match_node)
+
+
+func _save_hud_layout() -> void:
+	var merge := OS.get_cmdline_user_args().has("merge_hud_layout")
+	# Never clobber a layout that was tuned in the editor: re-dumping requires the
+	# explicit force_hud_layout flag, or merge_hud_layout to keep the geometry.
+	if ResourceLoader.exists(HUD_LAYOUT_PATH) and not OS.get_cmdline_user_args().has("force_hud_layout") and not merge:
+		print("HUD_LAYOUT_EXISTS path=%s (add force_hud_layout to overwrite)" % HUD_LAYOUT_PATH)
+		return
+	var old_root: Node = null
+	if merge and ResourceLoader.exists(HUD_LAYOUT_PATH):
+		var old_packed: PackedScene = load(HUD_LAYOUT_PATH)
+		if old_packed != null:
+			old_root = old_packed.instantiate()
+	var root := Control.new()
+	root.name = "HudLayout"
+	root.size = get_viewport().get_visible_rect().size
+	for node in layout_roots:
+		var copy: Node = node.duplicate()
+		root.add_child(copy)
+		_prepare_layout_copy(copy)
+		if old_root != null:
+			var prev := old_root.get_node_or_null(NodePath(str(copy.name)))
+			if prev != null:
+				_copy_layout(prev, copy)
+		copy.owner = root
+		_set_owner_recursive(copy, root)
+	if old_root != null:
+		old_root.queue_free()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://ui"))
+	var packed := PackedScene.new()
+	var err := packed.pack(root)
+	if err == OK:
+		err = ResourceSaver.save(packed, HUD_LAYOUT_PATH)
+	print("HUD_LAYOUT_SAVED path=%s err=%d nodes=%d merged=%s" % [HUD_LAYOUT_PATH, err, layout_roots.size(), str(merge)])
+
+
+## The dumped scene is a layout template: make every block visible and give empty
+## labels a placeholder so nothing is invisible in the 2D editor.
+## Sample text written into the layout template so empty labels are readable in
+## the 2D editor instead of showing up as a bare dash.
+const LAYOUT_SAMPLES := {
+	"Title": "第 1 关 · 小关",
+	"Sub": "历练 00:24 · 天赋 ×2",
+	"BossName": "守关 BOSS",
+	"HpText": "生命 200/200",
+	"Cooldown": "0.8s",
+	"Charges": "2/2",
+	"Text": "按 E 交互",
+}
+
+
+func _prepare_layout_copy(node: Node) -> void:
+	var auto_named := str(node.name).begins_with("_")
+	if node is CanvasItem:
+		if not auto_named:
+			node.visible = true
+		node.modulate = Color.WHITE
+	if node is Label and not auto_named:
+		if LAYOUT_SAMPLES.has(str(node.name)):
+			node.text = str(LAYOUT_SAMPLES[str(node.name)])
+		elif str(node.text).is_empty():
+			node.text = "—"
+	if node is ProgressBar and node.value <= 0.0:
+		node.value = node.max_value
+	# The minimap blocks paint themselves at runtime, so tag them in the template.
+	if str(node.name) in ["MapFrame", "Minimap", "DungeonMap"] and node.get_child_count() == 0:
+		var tag := Label.new()
+		tag.name = "Tag"
+		tag.text = "小地图·关卡" if str(node.name) == "DungeonMap" else "小地图"
+		tag.position = Vector2(8, 30 if str(node.name) == "DungeonMap" else 6)
+		tag.add_theme_font_size_override("font_size", 12)
+		tag.add_theme_color_override("font_color", Color(0.8, 0.9, 0.9, 0.85))
+		node.add_child(tag)
+	for child in node.get_children():
+		_prepare_layout_copy(child)
+
+
+func _set_owner_recursive(node: Node, owner_node: Node) -> void:
+	for child in node.get_children():
+		child.owner = owner_node
+		_set_owner_recursive(child, owner_node)
+
+func _bar_box(color: Color, radius: int, border := Color(0, 0, 0, 0)) -> StyleBoxFlat:
+	# Bars must not carry content margins, otherwise ProgressBar grows past the
+	# size stored in the layout scene.
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = 0.0
+	s.content_margin_right = 0.0
+	s.content_margin_top = 0.0
+	s.content_margin_bottom = 0.0
+	if border.a > 0.0:
+		s.border_color = border
+		s.set_border_width_all(1)
+	return s
+
+
+## Writes the current runtime styles (bar colours, widget colours) into the layout
+## scene without touching any node position or size, so the 2D editor preview and
+## the game agree.
+func _sync_hud_layout_styles() -> void:
+	if not ResourceLoader.exists(HUD_LAYOUT_PATH):
+		print("HUD_LAYOUT_MISSING path=%s" % HUD_LAYOUT_PATH)
+		return
+	var packed: PackedScene = load(HUD_LAYOUT_PATH)
+	if packed == null:
+		return
+	var root := packed.instantiate()
+	for node in layout_roots:
+		var target := root.get_node_or_null(NodePath(str(node.name)))
+		if target is Control:
+			_copy_style(node, target)
+	var out := PackedScene.new()
+	var err := out.pack(root)
+	if err == OK:
+		err = ResourceSaver.save(out, HUD_LAYOUT_PATH)
+	print("HUD_LAYOUT_STYLES_SYNCED path=%s err=%d" % [HUD_LAYOUT_PATH, err])
+
+
+## Copies only look-and-feel: styleboxes and the exported tuning properties of the
+## widgets (bar colours, text size, outline...).
+const COPIED_LOOK_PROPS := [
+	"fill_color", "base_color", "edge_color", "corner_radius",
+	"energy_color", "track_color", "outward_color",
+	"cell_color", "empty_color", "empty_border",
+	"font_px", "outline_px", "outline_tint", "shadow_tint", "auto_fit_height",
+]
+
+
+func _copy_style_node(src: Node, dst: Node) -> void:
+	if not (src is Control and dst is Control):
+		return
+	for style_name in ["panel", "background", "fill"]:
+		if src.has_theme_stylebox_override(style_name):
+			dst.add_theme_stylebox_override(style_name, src.get_theme_stylebox(style_name))
+	for prop_name in COPIED_LOOK_PROPS:
+		if prop_name in src and prop_name in dst:
+			dst.set(prop_name, src.get(prop_name))
+
+
+func _copy_style(src: Node, dst: Node) -> void:
+	_copy_style_node(src, dst)
+	for child in src.get_children():
+		var match_node := dst.get_node_or_null(NodePath(str(child.name)))
+		if match_node:
+			_copy_style(child, match_node)
 
 func setup_dungeon_map(path_points: PackedVector2Array, mini_points: Array, final_point: Vector2, stage: int, level_size := "40 × 60", is_big := false, mask: Node2D = null) -> void:
 	dungeon_mode = true
@@ -742,12 +1053,10 @@ func update_minimap_refs() -> void:
 		dungeon_map.player = player
 
 func set_scabbard(stored: int, capacity: int) -> void:
-	if is_instance_valid(scabbard_icon):
-		scabbard_icon.stored = stored
-		scabbard_icon.capacity = capacity
-		scabbard_icon.queue_redraw()
-	if is_instance_valid(scabbard_label):
-		scabbard_label.text = "%d/%d" % [stored, capacity]
+	if is_instance_valid(scabbard_strip):
+		scabbard_strip.stored = stored
+		scabbard_strip.capacity = capacity
+		scabbard_strip.queue_redraw()
 
 func apply_weather_default(data: Dictionary) -> void:
 	weather_enabled = bool(data.get("enabled", false))
@@ -882,13 +1191,15 @@ func _build_talent_book() -> void:
 	title.position = Vector2(28, 16)
 	box.add_child(title)
 	var close := Button.new()
-	close.text = "关闭"
-	close.position = Vector2(620, 16)
-	close.size = Vector2(92, 36)
+	close.text = "×"
+	close.position = Vector2(684, 12)
+	close.size = Vector2(40, 40)
 	close.theme = WOOD_THEME
-	close.add_theme_font_override("font", ui_font)
-	close.add_theme_font_size_override("font_size", 14)
 	close.focus_mode = Control.FOCUS_NONE
+	close.add_theme_font_override("font", ui_font)
+	close.add_theme_font_size_override("font_size", 24)
+	close.add_theme_color_override("font_color", Color("#cfe7e2"))
+	close.add_theme_color_override("font_hover_color", Color("#ffd478"))
 	close.pressed.connect(func(): talent_book.visible = false)
 	box.add_child(close)
 	var scroll := ScrollContainer.new()
@@ -924,7 +1235,7 @@ func show_talent_book(ids: Array, qualities: Array) -> void:
 			var count := int(counts[key])
 			var data: Dictionary = upgrade_data.get(id, {})
 			var qcolor: Color = QUALITY_COLORS.get(quality, Color.WHITE)
-			var line := label("%s · %s  ×%d\n%s" % [str(data.get("name", id)), str(QUALITY_NAMES.get(quality, "白")), count, talent_desc(id, quality)], 15, qcolor)
+			var line := label("%s · %s  ×%d\n%s" % [str(data.get("name", id)), str(QUALITY_NAMES.get(quality, "?")), count, talent_desc(id, quality)], 15, qcolor)
 			line.custom_minimum_size = Vector2(650, 58)
 			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			talent_book_list.add_child(line)
@@ -1058,24 +1369,38 @@ func set_dungeon_time(seconds: float, final_boss: bool, level := 1, is_big := fa
 	if not is_instance_valid(dungeon_label):
 		return
 	dungeon_label.visible = true
+	if is_instance_valid(run_info_panel):
+		run_info_panel.visible = true
 	var sec := int(seconds)
-	dungeon_label.text = "第 %d 关 · %s · 历练 %02d:%02d · 天赋 ×%d" % [level, "大关" if is_big else "小关", sec / 60, sec % 60, talents]
+	var title := "第 %d 关 · %s" % [level, "大关" if is_big else "小关"]
+	var sub := "历练 %02d:%02d · 天赋 ×%d" % [sec / 60, sec % 60, talents]
 	if portal_open:
-		dungeon_label.text = "第 %d 关 · 传送门已开启 · 按 E 进入下一关" % level
+		title = "第 %d 关 · 传送门开启" % level
+		sub = "按 E 进入下一关"
 		dungeon_label.add_theme_color_override("font_color", Color("#8fe8ff"))
 	elif final_boss:
-		dungeon_label.text = "第 %d 关 · BOSS 战 · 击破后开启传送门" % level
+		title = "第 %d 关 · BOSS 战" % level
+		sub = "击破后开启传送门"
 		dungeon_label.add_theme_color_override("font_color", Color("#ff9a62"))
+	dungeon_label.text = title
+	if is_instance_valid(run_info_sub_label):
+		run_info_sub_label.visible = true
+		run_info_sub_label.text = sub
 
 func set_competitive_status(seconds: float, rivals: int, zone_radius: float, zone_damage: float, zone_center: Vector2, zone_started: bool, countdown: float) -> void:
 	if not is_instance_valid(dungeon_label):
 		return
 	dungeon_label.visible = true
+	if is_instance_valid(run_info_panel):
+		run_info_panel.visible = true
 	var sec := int(seconds)
-	if not zone_started:
-		dungeon_label.text = "竞技模式 · 剩余剑士 %d · %02d:%02d · %.0f 秒后缩圈" % [rivals, sec / 60, sec % 60, countdown]
-	else:
-		dungeon_label.text = "竞技模式 · 剩余剑士 %d · %02d:%02d · 圈外伤害 %.0f" % [rivals, sec / 60, sec % 60, zone_damage]
+	dungeon_label.text = "竞技模式 · 剩余 %d" % rivals
+	if is_instance_valid(run_info_sub_label):
+		run_info_sub_label.visible = true
+		if not zone_started:
+			run_info_sub_label.text = "%02d:%02d · %.0f 秒后缩圈" % [sec / 60, sec % 60, countdown]
+		else:
+			run_info_sub_label.text = "%02d:%02d · 圈外伤害 %.0f" % [sec / 60, sec % 60, zone_damage]
 	dungeon_label.add_theme_color_override("font_color", Color("#ffcf7a"))
 	if is_instance_valid(dungeon_map):
 		dungeon_map.safe_center = zone_center
@@ -1096,7 +1421,17 @@ func hide_bag() -> void:
 	if is_instance_valid(bag_root):
 		bag_root.visible = false
 
-func set_cooldowns(_dash: float, ability: float) -> void:
+func set_cooldowns(dash: float, ability: float) -> void:
+	if is_instance_valid(dash_indicator):
+		dash_indicator.ratio = clampf(dash, 0.0, 1.0)
+		var charges := 1
+		var charge_max := 1
+		if is_instance_valid(player):
+			charges = player.dash_charges
+			charge_max = player.get_dash_max_charges()
+		dash_indicator.charges = charges
+		dash_indicator.charge_max = charge_max
+		dash_indicator.queue_redraw()
 	if is_instance_valid(ability_bar):
 		ability_bar.value = ability
 
@@ -1117,13 +1452,37 @@ func show_boss(current: float, maximum: float) -> void:
 	boss_bar.max_value = maximum
 	boss_bar.value = current
 	boss_name_label.visible = true
+	if is_instance_valid(boss_hp_label):
+		boss_hp_label.visible = true
+		boss_hp_label.text = _format_boss_hp(current, maximum)
+		if not layout_override:
+			boss_hp_label.position = boss_bar.position
+			boss_hp_label.size = boss_bar.size
 
 func set_boss_name(text: String) -> void:
 	boss_name_label.text = text
 
+
+## Keeps whatever prefix the layout scene put in the BossHp label, e.g.
+## "生命值 1730/2400" becomes "生命值 <cur>/<max>". {cur}/{max} work too.
+func _format_boss_hp(current: float, maximum: float) -> String:
+	var cur := str(int(current))
+	var mx := str(int(maximum))
+	if boss_hp_template.contains("{cur}") or boss_hp_template.contains("{max}"):
+		return boss_hp_template.replace("{cur}", cur).replace("{max}", mx)
+	var prefix := ""
+	for i in boss_hp_template.length():
+		var ch := boss_hp_template[i]
+		if ch.is_valid_int() or ch == "/":
+			continue
+		prefix += ch
+	return "%s%s/%s" % [prefix, cur, mx]
+
 func hide_boss() -> void:
 	boss_bar.visible = false
 	boss_name_label.visible = false
+	if is_instance_valid(boss_hp_label):
+		boss_hp_label.visible = false
 
 func show_upgrades(ids: Array, heading_text := "") -> void:
 	get_tree().paused = true
@@ -1204,7 +1563,7 @@ func _open_upgrade_cards(entries: Array, heading_text := "") -> void:
 		sphere.ring_color = quality_color
 		sphere.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(sphere)
-		var name_label := label("%s · %s" % [str(data["name"]), QUALITY_NAMES.get(power, "白")], 30, quality_color)
+		var name_label := label("%s · %s" % [str(data["name"]), QUALITY_NAMES.get(power, "?")], 30, quality_color)
 		name_label.position = Vector2(0, 156)
 		name_label.size = Vector2(300, 42)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1234,9 +1593,9 @@ func talent_tint(id: String) -> Color:
 			return Color("#7fe29a")
 		"agility", "swift", "dash_distance", "dash_charge", "dash_light", "wind_talent":
 			return Color("#7fd8ff")
-		"spirit_rate", "spirit_power", "spirit_double", "spirit_thunder", "thunder_talent", "crit_thunder":
+		"spirit_rate", "spirit_power", "spirit_double", "spirit_thunder", "spirit_haste", "thunder_talent", "crit_thunder", "chain_lightning", "lightning_amp":
 			return Color("#b49bff")
-		"flame_talent", "burn", "power", "multishot", "multi_fan", "multi_storm", "multi_precise", "pierce":
+		"flame_talent", "burn", "power", "multishot", "multi_fan", "multi_storm", "multi_precise", "pierce", "death_explosion":
 			return Color("#ff9a6a")
 		"blade_crit":
 			return Color("#ffd36b")
@@ -1251,9 +1610,9 @@ func talent_glyph(id: String) -> Texture2D:
 			return ICON_HEART
 		"agility", "swift", "dash_distance", "dash_charge", "dash_light", "wind_talent":
 			return ICON_PLAY
-		"blade_crit", "crit_thunder":
+		"blade_crit", "crit_thunder", "death_explosion":
 			return ICON_STAR
-		"spirit_rate", "spirit_power", "spirit_double", "spirit_bounce", "spirit_thunder", "thunder_talent", "thunder_bounce", "thunder_power", "poison_thunder":
+		"spirit_rate", "spirit_power", "spirit_double", "spirit_bounce", "spirit_haste", "spirit_thunder", "thunder_talent", "thunder_bounce", "thunder_power", "poison_thunder", "chain_lightning", "lightning_amp":
 			return ICON_GEM
 		"impact", "blade_strength":
 			return ICON_SHIELD
@@ -1295,6 +1654,13 @@ func talent_desc(id: String, power: int) -> String:
 			return "追踪飞剑弹射次数 +%d" % q
 		"thunder_power":
 			return "雷电伤害 +%d%%" % (25 * q)
+		"death_explosion":
+			return "小怪死亡时引爆火焰，对周围造成范围伤害"
+		"chain_lightning":
+			var chain_chance: int = [10, 25, 40, 50][clampi(q - 1, 0, 3)]
+			return "绕剑命中时 %d%% 概率释放连锁闪电，在敌人之间弹射" % chain_chance
+		"lightning_amp":
+			return "所有闪电的触发概率提高 20%"
 		"poison_thunder":
 			return "中毒目标每次毒伤引发一次落雷"
 		"poison_gas":
@@ -1327,6 +1693,8 @@ func talent_desc(id: String, power: int) -> String:
 			return "每 %d 秒向剑匣补充 1 把飞剑" % (7 - q)
 		"spirit_rate":
 			return "追踪飞剑频率 +%d%%" % int(round((pow(1.25, q) - 1.0) * 100.0))
+		"spirit_haste":
+			return "追踪飞剑冷却 -%d%%（最多 -80%%）" % int(20 * q)
 		"spirit_more":
 			return "追踪飞剑数量 +%d" % (2 * q)
 		"spirit_bounce":
@@ -1373,7 +1741,7 @@ func _open_pause_menu() -> void:
 	box.size = Vector2(400, 430)
 	pause_panel.add_child(box)
 	var title := Label.new()
-	title.text = "暂 停"
+	title.text = "暂停"
 	title.position = Vector2(0, 18)
 	title.size = Vector2(400, 46)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1480,7 +1848,7 @@ func show_end(victory: bool, elapsed: float, kills: int, talents: int, loot_text
 	var end_title := "游戏失败"
 	if victory:
 		if competitive_mode:
-			end_title = "竞技获胜 · 最后存活者"
+			end_title = "竞技获胜 · 最后存活"
 		else:
 			end_title = "历练成功" if dungeon_mode else "区域净化完成"
 	elif competitive_mode:
@@ -1787,7 +2155,7 @@ class WorldMap extends Control:
 		draw_circle(dot, 3.0, Color.WHITE)
 		if is_instance_valid(font):
 			draw_string(font, Vector2(40, 110 + grid_size + 30), "当前位置  区域 (%d, %d)" % [pr.x, pr.y], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#d6e5d5"))
-			draw_string(font, Vector2(40, 110 + grid_size + 50), "绿色：林地   棕色：地牢   暗红：熔炉", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#9fb6b0"))
+			draw_string(font, Vector2(40, 110 + grid_size + 50), "绿色：林地  棕色：地面  暗红：熔岩", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#9fb6b0"))
 
 	func _biome_color(biome: int) -> Color:
 		match biome:
@@ -1833,43 +2201,35 @@ class ScabbardIcon extends Control:
 	var capacity := 10
 
 	func _draw() -> void:
-		var rect := Rect2(Vector2(2, 1), size - Vector2(4, 2))
-		draw_rect(rect, Color(0.04, 0.07, 0.08, 0.95))
-		draw_rect(rect, Color(0.72, 0.58, 0.28, 0.85), false, 1.5)
+		var w := size.x
+		var h := size.y
+		draw_rect(Rect2(1, 1, w - 2, h - 2), Color(0.035, 0.065, 0.075, 0.96))
+		draw_rect(Rect2(1, 1, w - 2, h - 2), Color(0.78, 0.62, 0.30, 0.85), false, 1.6)
+		draw_rect(Rect2(5, 5, w - 10, h - 10), Color(0.06, 0.10, 0.11, 0.9))
+		# A small sword rack: three angled blades rising from a dark scabbard box.
+		draw_rect(Rect2(6, h - 15, w - 12, 10), Color(0.16, 0.10, 0.055, 0.98))
+		draw_rect(Rect2(6, h - 15, w - 12, 10), Color(0.78, 0.62, 0.30, 0.9), false, 1.2)
+		var tips := [Vector2(17, 8), Vector2(38, 4), Vector2(59, 9)]
+		var bases := [Vector2(12, h - 11), Vector2(38, h - 9), Vector2(64, h - 11)]
 		for i in 3:
-			var x := 6.0 + i * 5.5
-			draw_line(Vector2(x, 5), Vector2(x + 3.0, size.y - 5.0), Color(0.78, 0.86, 0.88, 0.78), 1.4)
-			draw_line(Vector2(x + 3.0, 5), Vector2(x, size.y - 5.0), Color(0.52, 0.62, 0.66, 0.65), 1.0)
+			var base: Vector2 = bases[i]
+			var tip: Vector2 = tips[i]
+			var dir := (tip - base).normalized()
+			var side := dir.orthogonal()
+			var steel := Color(0.80, 0.91, 0.94, 1.0) if stored > 0 else Color(0.45, 0.54, 0.56, 0.8)
+			draw_line(base, tip, Color(0.12, 0.18, 0.19, 0.95), 6.0)
+			draw_line(base, tip, steel, 2.8)
+			draw_line(tip - side * 2.0, tip, steel, 2.0)
+			var guard := base + dir * 12.0
+			draw_line(guard + side * 6.0, guard - side * 6.0, Color(0.95, 0.74, 0.31), 2.4)
+			draw_circle(base + dir * 2.0, 2.4, Color(0.72, 0.40, 0.16))
 		if stored > 0:
-			draw_circle(Vector2(size.x - 5, 5), 2.0, Color(1.0, 0.82, 0.35, 0.95))
+			draw_circle(Vector2(w - 9, 9), 3.0, Color(1.0, 0.82, 0.35, 0.95))
+			draw_circle(Vector2(w - 9, 9), 6.0, Color(1.0, 0.60, 0.16, 0.16))
 
-class RuneDiamondIcon extends Control:
-	var phase := 0.0
+class RuneDiamondIconUnused extends Control:
+	pass
 
-	func _ready() -> void:
-		set_process(true)
 
-	func _process(delta: float) -> void:
-		phase += delta
-		queue_redraw()
 
-	func _draw() -> void:
-		var center := size * 0.5
-		var pulse := 1.0 + sin(phase * 4.0) * 0.06
-		draw_circle(center, 22.0 * pulse, Color(1.0, 0.16, 0.04, 0.10))
-		draw_circle(center, 14.0 * pulse, Color(1.0, 0.42, 0.06, 0.16))
-		var outer := PackedVector2Array([
-			center + Vector2(0, -18) * pulse,
-			center + Vector2(11, 0) * pulse,
-			center + Vector2(0, 18) * pulse,
-			center + Vector2(-11, 0) * pulse,
-		])
-		draw_colored_polygon(outer, Color(1.0, 0.16, 0.02, 0.95))
-		var inner := PackedVector2Array([
-			center + Vector2(0, -10) * pulse,
-			center + Vector2(6, 0) * pulse,
-			center + Vector2(0, 10) * pulse,
-			center + Vector2(-6, 0) * pulse,
-		])
-		draw_colored_polygon(inner, Color(1.0, 0.72, 0.18, 0.98))
-		draw_circle(center, 3.0 * pulse, Color(1.0, 0.98, 0.82, 0.95))
+

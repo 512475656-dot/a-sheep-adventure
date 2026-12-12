@@ -6,7 +6,7 @@ const NET_ARENA_SCRIPT = preload("res://scripts/net_arena.gd")
 const NET_SESSION_SCRIPT = preload("res://scripts/net_session.gd")
 const ROOM_NET_SCRIPT = preload("res://scripts/room_net.gd")
 const ROOM_SERVER_HOST := "47.108.138.190"
-const WOOD_THEME = preload("res://addons/pixel_ui/themes/wood.tres")
+const WOOD_THEME = preload("res://assets/ui/modern_theme.tres")
 const FOREST_PREVIEW = preload("res://assets/ui/forest_preview.png")
 const DUNGEON_PREVIEW = preload("res://assets/ui/dungeon_preview.png")
 const FORGE_PREVIEW = preload("res://assets/ui/forge_preview.png")
@@ -26,7 +26,7 @@ var queue_timer := 0.0
 var queue_start_ms := 0
 var room_server_host := ROOM_SERVER_HOST
 var menu_layer: CanvasLayer
-var ui_font: SystemFont
+var ui_font: Font
 var hub_music: AudioStreamPlayer
 var start_blades := -1
 
@@ -35,8 +35,7 @@ func _ready() -> void:
 		if AudioServer.get_bus_index(bus_name) == -1:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus_name)
-	ui_font = SystemFont.new()
-	ui_font.font_names = PackedStringArray(["Microsoft YaHei", "Microsoft JhengHei", "Noto Sans CJK SC"])
+	ui_font = preload("res://assets/fonts/NotoSansSC-Bold.otf")
 	var selected_level := -1
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("level="):
@@ -147,7 +146,7 @@ func show_main_menu() -> void:
 	title.size = Vector2(400, 70)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 56)
-	title.add_theme_color_override("font_color", Color("#ffe1a0"))
+	title.add_theme_color_override("font_color", Color(0.97, 0.99, 1.0))
 	title.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.03, 0.95))
 	title.add_theme_constant_override("outline_size", 8)
 	title.add_theme_color_override("font_shadow_color", Color(0.1, 0.05, 0.02, 0.8))

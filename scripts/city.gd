@@ -7,7 +7,7 @@ signal return_to_menu
 
 const CITY_BG := preload("res://assets/ui/city_background.png")
 const HERO_TEXTURE := preload("res://assets/player/hero.png")
-const WOOD_THEME := preload("res://addons/pixel_ui/themes/wood.tres")
+const WOOD_THEME := preload("res://assets/ui/modern_theme.tres")
 const ICON_IRON := preload("res://addons/pixel_ui/icons/sword.png")
 const ICON_GEM := preload("res://addons/pixel_ui/icons/gem.png")
 const ICON_POTION := preload("res://addons/pixel_ui/icons/potion.png")
@@ -15,7 +15,7 @@ const ICON_STAR := preload("res://addons/pixel_ui/icons/star.png")
 const ICON_COIN := preload("res://addons/pixel_ui/icons/coin.png")
 
 var state: Node
-var ui_font: SystemFont
+var ui_font: Font
 var portal_button: Button
 var selected_talent_id := "vitality"
 var selected_weapon_id := ""
@@ -29,8 +29,10 @@ var tech_check := 0.0
 
 func _ready() -> void:
 	state = get_node_or_null("/root/GameState")
-	ui_font = SystemFont.new()
-	ui_font.font_names = PackedStringArray(["Microsoft YaHei", "Microsoft JhengHei", "Noto Sans CJK SC"])
+	if is_instance_valid(state) and state.outside_skin != state.inside_skin:
+		state.inside_skin = state.outside_skin
+	ui_font = preload("res://assets/fonts/NotoSansSC-Bold.otf")
+	theme = preload("res://assets/ui/modern_theme.tres")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_scene()
 	state.tick()
@@ -64,7 +66,7 @@ func _build_scene() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 	# title
-	var title := _label("修炼洞府", 34, Color("#ffe3a2"))
+	var title := _label("修炼洞府", 34, Color(0.96, 0.98, 0.99))
 	title.position = Vector2(40, 24)
 	title.size = Vector2(360, 46)
 	add_child(title)
@@ -126,9 +128,8 @@ func _build_scene() -> void:
 	bob.tween_property(hero, "position:y", 284.0, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_build_skin_selector()
 	# facility buttons on the left
-	_add_facility_button("角色", 228, "character")
-	_add_facility_button("法宝", 310, "weapon")
-	_add_facility_button("炼药", 392, "alchemy")
+	_add_facility_button("角色", 220, "character")
+	_add_facility_button("法宝", 326, "weapon")
 	var hint := _label("点击设施进行交互", 14, Color("#9db7c3"))
 	hint.position = Vector2(1290, 560)
 	hint.visible = false
@@ -161,13 +162,24 @@ func _build_scene() -> void:
 
 func _add_facility_button(title: String, y: float, id: String) -> void:
 	var b := Button.new()
-	b.position = Vector2(42, y)
-	b.size = Vector2(272, 70)
+	b.position = Vector2(32, y)
+	b.size = Vector2(96, 96)
 	b.theme = WOOD_THEME
+	b.tooltip_text = title
 	b.add_theme_font_override("font", ui_font)
-	b.add_theme_font_size_override("font_size", 20)
-	b.text = title
 	b.pressed.connect(_open_shop.bind(id))
+	var glyph := TalentGlyph.new()
+	glyph.setup("facility_character" if id == "character" else "facility_sword", Color(0.93, 0.97, 0.98))
+	glyph.position = Vector2(32, 18)
+	glyph.size = Vector2(32, 32)
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(glyph)
+	var caption := _label(title, 13, Color(0.92, 0.96, 0.97))
+	caption.position = Vector2(0, 68)
+	caption.size = Vector2(96, 20)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(caption)
 	add_child(b)
 
 func _label(text: String, size: int, color: Color) -> Label:
@@ -190,41 +202,87 @@ func _button(text: String, pos: Vector2, size: Vector2) -> Button:
 	b.add_theme_font_size_override("font_size", 14)
 	return b
 
+func _apply_dialog_shell(target: Panel) -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.14, 0.20, 0.23, 0.96)
+	style.border_color = Color(0.88, 0.94, 0.96, 0.35)
+	style.set_border_width_all(2)
+	style.corner_radius_top_left = 10
+	style.corner_radius_top_right = 10
+	style.corner_radius_bottom_left = 10
+	style.corner_radius_bottom_right = 10
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	style.shadow_size = 14
+	target.add_theme_stylebox_override("panel", style)
+	var top_line := ColorRect.new()
+	top_line.color = Color(0.95, 0.98, 0.98, 0.55)
+	top_line.position = Vector2(12, 8)
+	top_line.size = Vector2(target.size.x - 24, 2)
+	top_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	target.add_child(top_line)
+	var inner_line := ColorRect.new()
+	inner_line.color = Color(0.85, 0.92, 0.94, 0.18)
+	inner_line.position = Vector2(12, 72)
+	inner_line.size = Vector2(target.size.x - 24, 1)
+	inner_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	target.add_child(inner_line)
+
+func _add_close_x(parent: Control) -> Button:
+	var b := Button.new()
+	b.text = "×"
+	b.position = Vector2(parent.size.x - 56.0, 12)
+	b.size = Vector2(40, 40)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", ui_font)
+	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_color_override("font_color", Color(0.92, 0.96, 0.97))
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	for state in ["normal", "hover", "pressed"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.24, 0.32, 0.36, 0.82) if state == "normal" else Color(0.40, 0.50, 0.54, 0.96)
+		style.border_color = Color(0.88, 0.94, 0.96, 0.45)
+		style.set_border_width_all(1)
+		style.corner_radius_top_left = 6
+		style.corner_radius_top_right = 6
+		style.corner_radius_bottom_left = 6
+		style.corner_radius_bottom_right = 6
+		b.add_theme_stylebox_override(state, style)
+	b.pressed.connect(_close_dialog)
+	parent.add_child(b)
+	return b
+
 func _build_skin_selector() -> void:
 	var panel := Panel.new()
 	panel.position = Vector2(686, 520)
-	panel.size = Vector2(270, 108)
+	panel.size = Vector2(270, 78)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.015, 0.035, 0.045, 0.88)
-	style.border_color = Color(0.22, 0.62, 0.72, 0.7)
+	style.bg_color = Color(0.07, 0.11, 0.13, 0.88)
+	style.border_color = Color(0.82, 0.9, 0.92, 0.3)
 	style.set_border_width_all(1)
 	panel.add_theme_stylebox_override("panel", style)
 	add_child(panel)
-	var title := _label("外观选择", 13, Color("#ffd478"))
+	var title := _label("外观选择", 13, Color("#eef7f7"))
 	title.position = Vector2(10, 4)
 	panel.add_child(title)
 	var options := [
-		{"key": "outside_male", "text": "外·男", "pos": Vector2(8, 28)},
-		{"key": "outside_female", "text": "外·女", "pos": Vector2(136, 28)},
-		{"key": "inside_male", "text": "内·男", "pos": Vector2(8, 68)},
-		{"key": "inside_female", "text": "内·女", "pos": Vector2(136, 68)},
+		{"key": "male", "text": "男", "pos": Vector2(8, 28)},
+		{"key": "female", "text": "女", "pos": Vector2(136, 28)},
 	]
 	for option in options:
 		var key := str(option["key"])
-		var b := _button(str(option["text"]), option["pos"], Vector2(122, 32))
-		b.add_theme_font_size_override("font_size", 13)
+		var b := _button(str(option["text"]), option["pos"], Vector2(122, 38))
+		b.add_theme_font_size_override("font_size", 16)
 		b.pressed.connect(_select_skin.bind(key))
 		panel.add_child(b)
 		skin_buttons[key] = b
 	_refresh_skin_buttons()
 
 func _select_skin(key: String) -> void:
-	if key.begins_with("outside_"):
-		state.outside_skin = key.trim_prefix("outside_")
-		if is_instance_valid(city_hero):
-			city_hero.texture = _outside_skin_texture()
-	else:
-		state.inside_skin = key.trim_prefix("inside_")
+	state.outside_skin = key
+	state.inside_skin = key
+	if is_instance_valid(city_hero):
+		city_hero.texture = _outside_skin_texture()
 	state.save_state()
 	_refresh_skin_buttons()
 
@@ -233,12 +291,8 @@ func _refresh_skin_buttons() -> void:
 		var b: Button = skin_buttons[key]
 		if not is_instance_valid(b):
 			continue
-		var selected := false
-		if key.begins_with("outside_"):
-			selected = state.outside_skin == key.trim_prefix("outside_")
-		else:
-			selected = state.inside_skin == key.trim_prefix("inside_")
-		b.modulate = Color("#8fe8ff") if selected else Color.WHITE
+		var selected: bool = state.outside_skin == key and state.inside_skin == key
+		b.modulate = Color("#dff8ff") if selected else Color.WHITE
 
 func _outside_skin_texture() -> Texture2D:
 	var suffix := "male" if state.outside_skin == "male" else "female"
@@ -319,14 +373,11 @@ func _open_competitive_dialog() -> void:
 	dialog.position = Vector2(500, 230)
 	dialog.size = Vector2(600, 400)
 	add_child(dialog)
-	var shade := ColorRect.new()
-	shade.color = Color("#071014f5")
-	shade.position = Vector2(8, 8)
-	shade.size = dialog.size - Vector2(16, 16)
-	dialog.add_child(shade)
-	var title := _label("竞技模式", 28, Color("#ffe3a2"))
+	_apply_dialog_shell(dialog)
+	_add_close_x(dialog)
+	var title := _label("竞技模式", 28, Color(0.96, 0.98, 0.99))
 	title.position = Vector2(30, 22)
-	title.size = Vector2(540, 40)
+	title.size = Vector2(500, 40)
 	dialog.add_child(title)
 	var sub := _label("选择对手来源", 15, Color("#9db7c3"))
 	sub.position = Vector2(32, 70)
@@ -345,9 +396,6 @@ func _open_competitive_dialog() -> void:
 	var online_hint := _label("创建 / 加入房间\n和朋友实时对战", 14, Color("#b8cbc6"))
 	online_hint.position = Vector2(334, 232)
 	dialog.add_child(online_hint)
-	var close := _button("返回", Vector2(230, 320), Vector2(140, 42))
-	close.pressed.connect(_close_dialog)
-	dialog.add_child(close)
 
 func _choose_ai_mode() -> void:
 	_close_dialog()
@@ -365,23 +413,17 @@ func _open_shop(id: String) -> void:
 	dialog.position = Vector2(220, 25) if wide else Vector2(430, 156)
 	dialog.size = Vector2(1160, 850) if wide else Vector2(740, 590)
 	add_child(dialog)
-	var shade := ColorRect.new()
-	shade.color = Color("#071014f5")
-	shade.position = Vector2(8, 8)
-	shade.size = dialog.size - Vector2(16, 16)
-	dialog.add_child(shade)
-	var title := _label("", 28, Color("#ffe3a2"))
+	_apply_dialog_shell(dialog)
+	_add_close_x(dialog)
+	var title := _label("", 28, Color(0.96, 0.98, 0.99))
 	title.position = Vector2(30, 22)
-	title.size = Vector2(dialog.size.x - 60, 40)
+	title.size = Vector2(dialog.size.x - 100, 40)
 	dialog.add_child(title)
 	var content := _label("", 17, Color("#dbe8d6"))
 	content.position = Vector2(30, 82)
 	content.size = Vector2(dialog.size.x - 60, 250)
 	content.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	dialog.add_child(content)
-	var close := _button("离开", Vector2(dialog.size.x - 180, dialog.size.y - 76), Vector2(140, 44))
-	close.pressed.connect(_close_dialog)
-	dialog.add_child(close)
 	if id == "weapon":
 		title.text = "法宝 · 六器阁"
 		content.text = "选择法宝查看详情并强化。法宝外观随装备自动变化，等级永久保留。"
@@ -432,7 +474,7 @@ func _open_shop(id: String) -> void:
 			icon.size = Vector2(62, 62)
 			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			card.add_child(icon)
-			var name := _label(str(data.get("name", wid)), 18, Color("#ffe3a2"))
+			var name := _label(str(data.get("name", wid)), 18, Color(0.96, 0.98, 0.99))
 			name.position = Vector2(92, 14)
 			name.size = Vector2(220, 26)
 			name.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -451,15 +493,15 @@ func _open_shop(id: String) -> void:
 		_build_weapon_detail()
 	elif id == "character":
 		title.text = "角色 · 万法天赋"
-		content.text = "点击蛛网节点查看天赋详情，右侧可激活。每个天赋最多 5 层。\n灵石：%d    已投入层数：%d / %d" % [
-			int(state.material_bag.get("灵石", 0)), state.talent_count(), state.talent_order().size() * 5
+		content.text = "点击左侧天赋图标查看详情，右侧可激活。多数天赋最多 5 层，「幻影步」最多 2 层。\n灵石：%d    已投入层数：%d / %d" % [
+			int(state.material_bag.get("灵石", 0)), state.talent_count(), state.talent_capacity()
 		]
 		content.size = Vector2(1100, 42)
 		if not state.talent_by_id(selected_talent_id).size():
 			selected_talent_id = str(state.talent_order()[0])
 		_build_talent_web()
 		_build_talent_detail()
-		var reset := _button("重置全部天赋（1000 金币）", Vector2(30, 730), Vector2(330, 40))
+		var reset := _button("重置全部天赋（%d 金币）" % int(state.TALENT_RESET_COST), Vector2(30, 730), Vector2(330, 40))
 		reset.pressed.connect(_reset_talents)
 		dialog.add_child(reset)
 	elif id == "equipment":
@@ -592,7 +634,7 @@ func _build_weapon_detail() -> void:
 	panel.add_child(stats)
 	var cost: Dictionary = state.weapon_upgrade_cost(selected_weapon_id)
 	var cost_text := "已满级" if level >= 5 else "强化消耗：%d 金币\n灵石 %d · 玄铁 %d" % [cost["gold"], cost["materials"]["灵石"], cost["materials"]["玄铁"]]
-	var cost_label := _label(cost_text, 13, Color("#ffe3a2"))
+	var cost_label := _label(cost_text, 13, Color(0.96, 0.98, 0.99))
 	cost_label.position = Vector2(20, 310)
 	cost_label.size = Vector2(290, 50)
 	cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -615,7 +657,7 @@ func _build_weapon_detail() -> void:
 
 func _talent_categories() -> Dictionary:
 	return {
-		"生存": ["vitality", "damage_reduction", "lifesteal", "dash_extra", "dash_cooldown", "move_speed", "chest_luck", "pickup_range", "level_heal"],
+		"生存": ["vitality", "damage_reduction", "lifesteal", "dash_extra", "dash_cooldown", "move_speed", "chest_luck", "pickup_range", "level_heal", "revive"],
 		"剑道": ["orbit_strength", "blade_strength", "blade_size", "initial_orbit", "crit_chance", "crit_damage", "boss_damage", "rune_mark", "scabbard_cap"],
 		"灵能": ["spirit_stone", "gold_gain", "xp_gain", "initial_spirit", "orbit_spin", "orbit_gift", "sword_drop", "spirit_extra"]
 	}
@@ -632,22 +674,22 @@ func _talent_category_color(category: String) -> Color:
 func _talent_node_style(color: Color, active: bool, selected: bool) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color.darkened(0.72) if not active else color.darkened(0.38)
-	style.corner_radius_top_left = 18
-	style.corner_radius_top_right = 18
-	style.corner_radius_bottom_left = 18
-	style.corner_radius_bottom_right = 18
+	style.corner_radius_top_left = 22
+	style.corner_radius_top_right = 22
+	style.corner_radius_bottom_left = 22
+	style.corner_radius_bottom_right = 22
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color("#ffd478") if selected else (color if active else Color(0.35, 0.42, 0.44))
+	style.border_color = Color(0.97, 0.99, 1.0) if selected else (color if active else Color(0.35, 0.42, 0.44))
 	return style
 
 func _add_talent_line(parent: Control, from: Vector2, to: Vector2, color: Color) -> void:
 	var line := Line2D.new()
 	line.points = PackedVector2Array([from, to])
-	line.width = 2.0
-	line.default_color = Color(color, 0.30)
+	line.width = 3.0
+	line.default_color = Color(color, 0.55)
 	line.z_index = 0
 	parent.add_child(line)
 
@@ -656,76 +698,98 @@ func _build_talent_web() -> void:
 	web.position = Vector2(20, 125)
 	web.size = Vector2(760, 600)
 	dialog.add_child(web)
-	var center := Vector2(380, 250)
 	var categories := _talent_categories()
-	var angles := {"生存": 210.0, "剑道": 330.0, "灵能": 90.0}
-	var positions: Dictionary = {}
-	for category_name in categories.keys():
-		var ids: Array = categories[category_name]
-		var base_angle: float = deg_to_rad(float(angles[category_name]))
-		for i in ids.size():
-			var angle: float = base_angle + (float(i) - 3.0) * 0.055
-			var distance: float = 70.0 + float(i) * 32.0
-			positions[str(ids[i])] = center + Vector2.RIGHT.rotated(angle) * distance
-	for category_name in categories.keys():
-		var ids: Array = categories[category_name]
-		var color := _talent_category_color(str(category_name))
-		_add_talent_line(web, center, positions[str(ids[0])], color)
-		for i in range(1, ids.size()):
-			_add_talent_line(web, positions[str(ids[i - 1])], positions[str(ids[i])], color)
 	var category_names: Array = categories.keys()
-	for i in range(1, 7):
-		if i % 2 == 1:
-			continue
-		for c in range(category_names.size()):
-			var a: Array = categories[category_names[c]]
-			var b: Array = categories[category_names[(c + 1) % category_names.size()]]
-			_add_talent_line(web, positions[str(a[i])], positions[str(b[i])], Color("#d7c29a"))
-	var core := _label("天赋\n核心", 11, Color("#ffe3a2"))
-	core.position = center - Vector2(30, 28)
-	core.size = Vector2(60, 46)
-	core.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	web.add_child(core)
-	var legend := _label("生 = 生存    剑 = 剑道    灵 = 灵能", 11, Color("#b9d8d1"))
-	legend.position = Vector2(500, 574)
-	legend.size = Vector2(250, 20)
-	web.add_child(legend)
-	for talent_id in positions.keys():
-		var id := str(talent_id)
-		var data: Dictionary = state.talent_by_id(id)
-		var level: int = state.talent_level(id)
-		var category := ""
-		for category_key in categories.keys():
-			if categories[category_key].has(id):
-				category = str(category_key)
-				break
+	var column_gap := 252.0
+	var row_height := 53.0
+	var icon_size := 44.0
+	for c in category_names.size():
+		var category := str(category_names[c])
+		var ids: Array = categories[category]
 		var color := _talent_category_color(category)
-		var node := Button.new()
-		node.position = positions[id] - Vector2(17, 17)
-		node.size = Vector2(34, 34)
-		node.text = "生" if category == "生存" else ("剑" if category == "剑道" else "灵")
-		node.tooltip_text = "%s Lv.%d/5" % [data.get("name", id), level]
-		node.add_theme_font_override("font", ui_font)
-		node.add_theme_font_size_override("font_size", 14)
-		node.add_theme_color_override("font_color", Color("#f3f6ef"))
-		node.add_theme_color_override("font_hover_color", Color.WHITE)
-		node.add_theme_stylebox_override("normal", _talent_node_style(color, level > 0, id == selected_talent_id))
-		node.add_theme_stylebox_override("hover", _talent_node_style(color, level > 0, true))
-		node.add_theme_stylebox_override("pressed", _talent_node_style(color, level > 0, true))
-		node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		node.pressed.connect(_select_talent_node.bind(id))
-		web.add_child(node)
-		var level_label := _label("Lv.%d" % level, 9, Color("#d9e8dd"))
-		level_label.position = positions[id] + Vector2(-20, 17)
-		level_label.size = Vector2(40, 14)
-		level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		web.add_child(level_label)
+		var column_x := 4.0 + float(c) * column_gap
+		var lane := Panel.new()
+		lane.position = Vector2(column_x - 4.0, 6.0)
+		lane.size = Vector2(240.0, 584.0)
+		var lane_style := StyleBoxFlat.new()
+		lane_style.bg_color = Color(color, 0.035)
+		lane_style.border_color = Color(color, 0.18)
+		lane_style.set_border_width_all(1)
+		lane_style.corner_radius_top_left = 8
+		lane_style.corner_radius_top_right = 8
+		lane_style.corner_radius_bottom_left = 8
+		lane_style.corner_radius_bottom_right = 8
+		lane.add_theme_stylebox_override("panel", lane_style)
+		web.add_child(lane)
+		var header := _label(category, 20, color)
+		header.position = Vector2(column_x + 4.0, 12.0)
+		header.size = Vector2(200.0, 28.0)
+		web.add_child(header)
+		var subtitle := _label("天赋分支 · 共 %d 项" % ids.size(), 11, Color("#93aaa8"))
+		subtitle.position = Vector2(column_x + 6.0, 38.0)
+		subtitle.size = Vector2(210.0, 18.0)
+		web.add_child(subtitle)
+		var first_y := 60.0
+		var last_y := first_y + float(ids.size() - 1) * row_height + icon_size * 0.5
+		_add_talent_line(web, Vector2(column_x + icon_size * 0.5, first_y + icon_size * 0.5), Vector2(column_x + icon_size * 0.5, last_y), color)
+		for i in ids.size():
+			var id := str(ids[i])
+			var data: Dictionary = state.talent_by_id(id)
+			var level: int = state.talent_level(id)
+			var row_y := first_y + float(i) * row_height
+			var node := Button.new()
+			node.position = Vector2(column_x, row_y)
+			node.size = Vector2(icon_size, icon_size)
+			node.text = ""
+			node.tooltip_text = "%s Lv.%d/%d" % [data.get("name", id), level, state.talent_max_level(id)]
+			node.focus_mode = Control.FOCUS_NONE
+			node.add_theme_font_override("font", ui_font)
+			node.add_theme_font_size_override("font_size", 19)
+			node.add_theme_color_override("font_color", Color("#f3f6ef"))
+			node.add_theme_color_override("font_hover_color", Color.WHITE)
+			node.add_theme_stylebox_override("normal", _talent_node_style(color, level > 0, id == selected_talent_id))
+			node.add_theme_stylebox_override("hover", _talent_node_style(color, level > 0, true))
+			node.add_theme_stylebox_override("pressed", _talent_node_style(color, level > 0, true))
+			node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			node.pressed.connect(_select_talent_node.bind(id))
+			var glyph := TalentGlyph.new()
+			glyph.setup(id, color)
+			glyph.position = Vector2(6, 6)
+			glyph.size = Vector2(32, 32)
+			glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			node.add_child(glyph)
+			web.add_child(node)
+			var name_label := _label(str(data.get("name", id)), 14, Color("#edf5ea") if level > 0 else Color("#c1cfca"))
+			name_label.position = Vector2(column_x + 54.0, row_y - 2.0)
+			name_label.size = Vector2(178.0, 22.0)
+			web.add_child(name_label)
+			var talent_max: int = state.talent_max_level(id)
+			var level_label := _label("Lv.%d / %d" % [level, talent_max], 11, color if level > 0 else Color("#718581"))
+			level_label.position = Vector2(column_x + 54.0, row_y + 20.0)
+			level_label.size = Vector2(110.0, 16.0)
+			web.add_child(level_label)
+			for pip in talent_max:
+				var pip_rect := ColorRect.new()
+				pip_rect.position = Vector2(column_x + 54.0 + float(pip) * 13.0, row_y + 39.0)
+				pip_rect.size = Vector2(9.0, 3.0)
+				pip_rect.color = color if pip < level else Color(0.28, 0.36, 0.36, 0.75)
+				web.add_child(pip_rect)
+			_add_talent_line(web, Vector2(column_x + icon_size, row_y + icon_size * 0.5), Vector2(column_x + 54.0, row_y + icon_size * 0.5), color)
 
 func _build_talent_detail() -> void:
 	var panel := Panel.new()
 	panel.theme = WOOD_THEME
 	panel.position = Vector2(800, 125)
 	panel.size = Vector2(330, 600)
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.15, 0.22, 0.26, 0.92)
+	panel_style.border_color = Color(0.88, 0.94, 0.96, 0.28)
+	panel_style.set_border_width_all(1)
+	panel_style.corner_radius_top_left = 8
+	panel_style.corner_radius_top_right = 8
+	panel_style.corner_radius_bottom_left = 8
+	panel_style.corner_radius_bottom_right = 8
+	panel.add_theme_stylebox_override("panel", panel_style)
 	dialog.add_child(panel)
 	var data: Dictionary = state.talent_by_id(selected_talent_id)
 	var level: int = state.talent_level(selected_talent_id)
@@ -735,41 +799,43 @@ func _build_talent_detail() -> void:
 			category = str(category_key)
 			break
 	var color := _talent_category_color(category)
-	var name_label := _label(str(data.get("name", selected_talent_id)), 24, color)
-	name_label.position = Vector2(20, 18)
-	name_label.size = Vector2(290, 34)
+	var name_label := _label(str(data.get("name", selected_talent_id)), 28, Color(0.96, 0.98, 0.99))
+	name_label.position = Vector2(22, 20)
+	name_label.size = Vector2(286, 36)
 	panel.add_child(name_label)
-	var info := _label("%s系 · Lv.%d/5" % [category, level], 14, Color("#c9d8d2"))
-	info.position = Vector2(20, 54)
-	info.size = Vector2(290, 22)
+	var talent_max: int = state.talent_max_level(selected_talent_id)
+	var info := _label("%s系 · Lv.%d / %d" % [category, level, talent_max], 15, Color("#c9d8d2"))
+	info.position = Vector2(22, 60)
+	info.size = Vector2(286, 24)
 	panel.add_child(info)
-	var desc := _label("每层效果\n%s" % str(data.get("desc", "")), 15, Color("#eef5ea"))
-	desc.position = Vector2(20, 90)
-	desc.size = Vector2(290, 130)
+	var desc := _label("每层效果\n%s" % str(data.get("desc", "")), 18, Color("#eef5ea"))
+	desc.position = Vector2(22, 100)
+	desc.size = Vector2(286, 180)
 	desc.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	desc.add_theme_constant_override("line_spacing", 6)
 	panel.add_child(desc)
 	var cost: int = int(state.talent_cost(selected_talent_id))
-	var cost_label := _label("下一层消耗：灵石 %d" % cost, 14, Color("#ffe3a2"))
-	cost_label.position = Vector2(20, 238)
-	cost_label.size = Vector2(290, 22)
+	var cost_label := _label(("下一层消耗：灵石 %d" % cost) if level < talent_max else "已达上限（%d 层）" % talent_max, 15, Color(0.96, 0.98, 0.99))
+	cost_label.position = Vector2(22, 292)
+	cost_label.size = Vector2(286, 24)
 	panel.add_child(cost_label)
-	var layer_label := _label("当前累计：%d / 5 层" % level, 14, Color("#b9d8d1"))
-	layer_label.position = Vector2(20, 270)
-	layer_label.size = Vector2(290, 22)
+	var layer_label := _label("当前累计：%d / %d 层" % [level, talent_max], 15, Color("#b9d8d1"))
+	layer_label.position = Vector2(22, 326)
+	layer_label.size = Vector2(286, 24)
 	panel.add_child(layer_label)
-	var next_label := _label("激活后提升 1 层，永久生效。", 13, Color("#9db7c3"))
-	next_label.position = Vector2(20, 304)
-	next_label.size = Vector2(290, 40)
+	var next_label := _label("激活后提升 1 层，永久生效。", 14, Color("#9db7c3"))
+	next_label.position = Vector2(22, 360)
+	next_label.size = Vector2(286, 50)
 	next_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	panel.add_child(next_label)
-	var activate := _button("已满层" if level >= 5 else "激活 1 层", Vector2(20, 380), Vector2(290, 50))
-	activate.disabled = level >= 5
-	activate.add_theme_font_size_override("font_size", 18)
+	var activate := _button("已满层" if level >= talent_max else "激活 1 层", Vector2(22, 420), Vector2(286, 54))
+	activate.disabled = level >= talent_max
+	activate.add_theme_font_size_override("font_size", 19)
 	activate.pressed.connect(_activate_talent.bind(selected_talent_id))
 	panel.add_child(activate)
-	var reset_hint := _label("蛛网节点越亮，代表当前层数越高", 12, Color("#829b9b"))
-	reset_hint.position = Vector2(20, 474)
-	reset_hint.size = Vector2(290, 36)
+	var reset_hint := _label("左侧分支节点越亮，代表当前层数越高", 13, Color("#829b9b"))
+	reset_hint.position = Vector2(22, 512)
+	reset_hint.size = Vector2(286, 48)
 	reset_hint.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	panel.add_child(reset_hint)
 
@@ -831,3 +897,7 @@ func _start_dungeon_direct() -> void:
 func _enter_dungeon() -> void:
 	_close_dialog()
 	enter_dungeon.emit()
+
+
+
+

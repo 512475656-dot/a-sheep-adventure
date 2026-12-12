@@ -1,0 +1,725 @@
+[gd_scene format=3 uid="uid://cod2yty1q1bee"]
+
+[ext_resource type="FontFile" uid="uid://yl03n4bbjb2q" path="res://assets/fonts/NotoSansSC-Bold.otf" id="2_vl1l3"]
+[ext_resource type="Script" uid="uid://du8clagkn47by" path="res://scripts/widgets/scabbard_strip.gd" id="3_awjng"]
+[ext_resource type="Script" uid="uid://benmuplpu82yk" path="res://scripts/widgets/dash_indicator.gd" id="4_hm1qb"]
+[ext_resource type="Texture2D" uid="uid://o8lrwlga3f5j" path="res://addons/pixel_ui/themes/wood/progress_bg.png" id="5_stjox"]
+[ext_resource type="Texture2D" uid="uid://dxt1jdv2i7aor" path="res://addons/pixel_ui/bars/bar_green.png" id="6_d05jn"]
+[ext_resource type="Script" uid="uid://bhia4koofcnim" path="res://scripts/widgets/rune_diamond_icon.gd" id="7_37hiw"]
+[ext_resource type="Texture2D" uid="uid://56nc1e13awr6" path="res://addons/pixel_ui/icons/coin.png" id="8_hn0pn"]
+[ext_resource type="Texture2D" uid="uid://djpvujy8u7vht" path="res://addons/pixel_ui/icons/gem.png" id="9_2j0wg"]
+[ext_resource type="Script" uid="uid://b2tmkvbse7kh5" path="res://scripts/widgets/bar_meter.gd" id="9_barmeter"]
+[ext_resource type="Texture2D" uid="uid://b8jyt1imimllm" path="res://addons/pixel_ui/icons/potion.png" id="10_uix4y"]
+[ext_resource type="Texture2D" uid="uid://caho8g5iys83x" path="res://addons/pixel_ui/icons/sword.png" id="11_rsupt"]
+[ext_resource type="Texture2D" uid="uid://cpedrl4uqlxtd" path="res://addons/pixel_ui/icons/star.png" id="12_4qbr6"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_w3ync"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_o6bm7"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.2137188, 0.22898623, 0.24424973, 0.81960785)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.86, 0.9, 0.92, 0.3)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vl1l3"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.61960787, 0.7176471, 0.47058824, 0.98039216)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_awjng"]
+texture = ExtResource("5_stjox")
+texture_margin_left = 2.0
+texture_margin_top = 2.0
+texture_margin_right = 2.0
+texture_margin_bottom = 2.0
+
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_hm1qb"]
+texture = ExtResource("6_d05jn")
+texture_margin_left = 2.0
+texture_margin_top = 2.0
+texture_margin_right = 2.0
+texture_margin_bottom = 2.0
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_stjox"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_d05jn"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_awjng"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.17796224, 0.19132027, 0.20467377, 0.81960785)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.86, 0.9, 0.92, 0.3)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hm1qb"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.8532615, 0.37355134, 0.32130855, 0.98039216)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_2j0wg"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_uix4y"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_rsupt"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_4qbr6"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_ajswf"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ky82b"]
+bg_color = Color(1, 1, 1, 0.18)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_8af8k"]
+bg_color = Color(1, 1, 1, 0.1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_wkj12"]
+
+[node name="HudLayout" type="Control" unique_id=186989105]
+layout_mode = 3
+anchors_preset = 0
+offset_right = 1600.0
+offset_bottom = 900.0
+
+[node name="Vitals" type="Panel" parent="." unique_id=1062228845]
+layout_mode = 0
+offset_left = 554.0
+offset_top = 796.0
+offset_right = 1082.0
+offset_bottom = 884.0
+theme_override_styles/panel = SubResource("StyleBoxEmpty_w3ync")
+
+[node name="HpBar" type="ProgressBar" parent="Vitals" unique_id=1080157804]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 32.0
+offset_right = 512.0
+offset_bottom = 59.0
+theme_override_styles/background = SubResource("StyleBoxFlat_o6bm7")
+theme_override_styles/fill = SubResource("StyleBoxFlat_vl1l3")
+value = 100.0
+show_percentage = false
+script = ExtResource("9_barmeter")
+fill_color = Color(0.61960787, 0.7176471, 0.47058824, 0.98039216)
+base_color = Color(0.2137188, 0.22898623, 0.24424973, 0.81960785)
+
+[node name="HpText" type="Label" parent="Vitals" unique_id=755572699]
+layout_mode = 0
+offset_left = 29.0
+offset_top = 33.0
+offset_right = 525.00006
+offset_bottom = 56.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(1, 1, 1, 0.55)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 2
+theme_override_font_sizes/font_size = 16
+text = "生命 200/200"
+horizontal_alignment = 1
+
+[node name="Scabbard" type="Control" parent="Vitals" unique_id=292755546]
+anchors_preset = 0
+offset_left = 16.0
+offset_top = 64.0
+offset_right = 512.0
+offset_bottom = 72.0
+mouse_filter = 2
+script = ExtResource("3_awjng")
+
+[node name="Dash" type="Control" parent="Vitals" unique_id=167926023]
+anchors_preset = 0
+offset_left = 17.0
+offset_top = 12.0
+offset_right = 337.0
+offset_bottom = 26.0
+mouse_filter = 2
+script = ExtResource("4_hm1qb")
+
+[node name="_ProgressBar_18" type="ProgressBar" parent="Vitals" unique_id=2147216289]
+visible = false
+layout_mode = 0
+offset_left = 16.0
+offset_top = 78.0
+offset_right = 512.0
+offset_bottom = 105.0
+theme_override_styles/background = SubResource("StyleBoxTexture_awjng")
+theme_override_styles/fill = SubResource("StyleBoxTexture_hm1qb")
+max_value = 30.0
+value = 30.0
+show_percentage = false
+
+[node name="_Label_19" type="Label" parent="Vitals" unique_id=1685854200]
+visible = false
+layout_mode = 0
+offset_left = 246.0
+offset_top = 8.0
+offset_right = 247.0
+offset_bottom = 31.0
+theme_override_colors/font_color = Color(1, 0.84313726, 0.53333336, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 14
+text = "余烬短剑"
+
+[node name="_Label_20" type="Label" parent="Vitals" unique_id=1528739351]
+visible = false
+layout_mode = 0
+offset_left = 246.0
+offset_top = 30.0
+offset_right = 247.0
+offset_bottom = 53.0
+theme_override_colors/font_color = Color(1, 0.83137256, 0.47058824, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 12
+text = "剑 ×2 · 1环"
+
+[node name="_Label_21" type="Label" parent="Vitals" unique_id=914579549]
+visible = false
+layout_mode = 0
+offset_left = 246.0
+offset_top = 48.0
+offset_right = 247.0
+offset_bottom = 71.0
+theme_override_colors/font_color = Color(1, 0.6901961, 0.4392157, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 12
+text = "强度30/30"
+
+[node name="_Label_22" type="Label" parent="Vitals" unique_id=529335859]
+visible = false
+layout_mode = 0
+offset_left = 246.0
+offset_top = 66.0
+offset_right = 247.0
+offset_bottom = 89.0
+theme_override_colors/font_color = Color(0.62352943, 0.9098039, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 10
+
+[node name="_Label_23" type="Label" parent="Vitals" unique_id=924198197]
+visible = false
+layout_mode = 0
+offset_left = 500.0
+offset_top = 8.0
+offset_right = 501.0
+offset_bottom = 31.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 18
+text = "00:00"
+
+[node name="_Label_24" type="Label" parent="Vitals" unique_id=233734571]
+visible = false
+layout_mode = 0
+offset_left = 500.0
+offset_top = 40.0
+offset_right = 501.0
+offset_bottom = 63.0
+theme_override_colors/font_color = Color(0.56078434, 0.9098039, 0.84705883, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 13
+text = "波次 1"
+
+[node name="_Label_25" type="Label" parent="Vitals" unique_id=161685497]
+visible = false
+layout_mode = 0
+offset_left = 466.0
+offset_top = 30.0
+offset_right = 467.0
+offset_bottom = 53.0
+theme_override_colors/font_color = Color(0.7882353, 0.8392157, 0.83137256, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 12
+text = "击破 0"
+
+[node name="_Label_26" type="Label" parent="Vitals" unique_id=1781990107]
+visible = false
+layout_mode = 0
+offset_left = 404.0
+offset_top = 48.0
+offset_right = 405.0
+offset_bottom = 71.0
+theme_override_colors/font_color = Color(0.6627451, 0.89411765, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 11
+text = "0m · 领主50m"
+
+[node name="_Label_27" type="Label" parent="Vitals" unique_id=281548276]
+visible = false
+layout_mode = 0
+offset_left = 404.0
+offset_top = 64.0
+offset_right = 405.0
+offset_bottom = 87.0
+theme_override_colors/font_color = Color(1, 0.83137256, 0.47058824, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 11
+text = "领主 × 0"
+
+[node name="_Label_28" type="Label" parent="Vitals" unique_id=51808821]
+visible = false
+layout_mode = 0
+offset_left = 556.0
+offset_top = 38.0
+offset_right = 557.0
+offset_bottom = 61.0
+theme_override_colors/font_color = Color(0.7254902, 0.78431374, 0.76862746, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 10
+text = "M 世界地图"
+
+[node name="_Label_29" type="Label" parent="Vitals" unique_id=1657187988]
+visible = false
+layout_mode = 0
+offset_left = 556.0
+offset_top = 54.0
+offset_right = 557.0
+offset_bottom = 77.0
+theme_override_colors/font_color = Color(0.56078434, 0.9098039, 0.84705883, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 10
+text = "普攻关闭 · 飞剑输出"
+
+[node name="Rune" type="Panel" parent="." unique_id=785643419]
+layout_mode = 0
+offset_left = 458.0
+offset_top = 796.0
+offset_right = 542.0
+offset_bottom = 884.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_stjox")
+
+[node name="Icon" type="Control" parent="Rune" unique_id=1901250762]
+anchors_preset = 0
+offset_left = 50.0
+offset_top = 21.0
+offset_right = 102.0
+offset_bottom = 73.0
+mouse_filter = 2
+script = ExtResource("7_37hiw")
+
+[node name="Cooldown" type="Label" parent="Rune" unique_id=1056387162]
+layout_mode = 0
+offset_top = 32.0
+offset_right = 84.0
+offset_bottom = 60.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 18
+text = "0.8s"
+horizontal_alignment = 1
+
+[node name="Charges" type="Label" parent="Rune" unique_id=181503734]
+layout_mode = 0
+offset_left = -3.0
+offset_top = 54.0
+offset_right = 81.0
+offset_bottom = 77.0
+theme_override_colors/font_color = Color(0.7490196, 0.95686275, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 13
+text = "2/2"
+horizontal_alignment = 1
+
+[node name="RunInfo" type="Panel" parent="." unique_id=1150660304]
+layout_mode = 0
+offset_left = 168.0
+offset_top = 14.0
+offset_right = 368.0
+offset_bottom = 60.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_d05jn")
+
+[node name="Title" type="Label" parent="RunInfo" unique_id=317967076]
+layout_mode = 0
+offset_left = 17.0
+offset_top = 13.0
+offset_right = 217.0
+offset_bottom = 37.0
+theme_override_colors/font_color = Color(0.9490196, 0.90588236, 0.80784315, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 16
+text = "第 1 关 · 小关"
+horizontal_alignment = 1
+
+[node name="Sub" type="Label" parent="RunInfo" unique_id=134397259]
+layout_mode = 0
+offset_left = 15.0
+offset_top = 35.0
+offset_right = 217.0
+offset_bottom = 84.0
+theme_override_colors/font_color = Color(0.62352943, 0.6901961, 0.6745098, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 13
+text = "历练 00:24 · 天赋 ×2"
+horizontal_alignment = 1
+
+[node name="BossBar" type="ProgressBar" parent="." unique_id=18521699]
+layout_mode = 0
+offset_left = 549.0
+offset_top = 28.0
+offset_right = 1198.0
+offset_bottom = 48.0
+theme_override_styles/background = SubResource("StyleBoxFlat_awjng")
+theme_override_styles/fill = SubResource("StyleBoxFlat_hm1qb")
+value = 100.0
+show_percentage = false
+script = ExtResource("9_barmeter")
+fill_color = Color(0.8532615, 0.37355134, 0.32130855, 0.98039216)
+base_color = Color(0.17796224, 0.19132027, 0.20467377, 0.81960785)
+
+[node name="BossName" type="Label" parent="." unique_id=1767631411]
+layout_mode = 0
+offset_left = 439.0
+offset_top = 22.0
+offset_right = 585.0
+offset_bottom = 62.0
+theme_override_colors/font_color = Color(1, 0.8509804, 0.627451, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 20
+text = "守关 BOSS"
+
+[node name="BossHp" type="Label" parent="." unique_id=520983205]
+layout_mode = 0
+offset_left = 543.0
+offset_top = 27.0
+offset_right = 1269.0
+offset_bottom = 49.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0)
+theme_override_colors/font_outline_color = Color(1, 1, 1, 0.5)
+theme_override_constants/outline_size = 2
+theme_override_font_sizes/font_size = 16
+text = "生命值 1730/2400"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Currency" type="Control" parent="." unique_id=35775584]
+anchors_preset = 0
+offset_left = 1252.0
+offset_top = 20.0
+offset_right = 1564.0
+offset_bottom = 60.0
+
+[node name="_Panel_103" type="Panel" parent="Currency" unique_id=1757108180]
+layout_mode = 0
+offset_left = -12.0
+offset_top = -6.0
+offset_right = 420.0
+offset_bottom = 40.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_2j0wg")
+
+[node name="_TextureRect_104" type="TextureRect" parent="Currency" unique_id=2069217252]
+layout_mode = 0
+offset_top = 4.0
+offset_right = 24.0
+offset_bottom = 28.0
+texture = ExtResource("8_hn0pn")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Gold" type="Label" parent="Currency" unique_id=1261520825]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 4.0
+offset_right = 78.0
+offset_bottom = 28.0
+theme_override_colors/font_color = Color(1, 0.827451, 0.41960785, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 15
+text = "0"
+
+[node name="_TextureRect_105" type="TextureRect" parent="Currency" unique_id=2084920719]
+layout_mode = 0
+offset_top = 4.0
+offset_right = 24.0
+offset_bottom = 28.0
+texture = ExtResource("9_2j0wg")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Mat1" type="Label" parent="Currency" unique_id=594410675]
+layout_mode = 0
+offset_left = 116.0
+offset_top = 6.0
+offset_right = 160.0
+offset_bottom = 30.0
+theme_override_colors/font_color = Color(0.9019608, 0.9490196, 0.92156863, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 15
+text = "0"
+
+[node name="_TextureRect_106" type="TextureRect" parent="Currency" unique_id=685898539]
+layout_mode = 0
+offset_left = 170.0
+offset_top = 4.0
+offset_right = 202.0
+offset_bottom = 36.0
+texture = ExtResource("10_uix4y")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Mat2" type="Label" parent="Currency" unique_id=802149083]
+layout_mode = 0
+offset_left = 206.0
+offset_top = 6.0
+offset_right = 250.0
+offset_bottom = 30.0
+theme_override_colors/font_color = Color(0.9019608, 0.9490196, 0.92156863, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 15
+text = "0"
+
+[node name="_TextureRect_107" type="TextureRect" parent="Currency" unique_id=847256542]
+layout_mode = 0
+offset_left = 80.0
+offset_top = 4.0
+offset_right = 112.0
+offset_bottom = 36.0
+texture = ExtResource("11_rsupt")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Mat3" type="Label" parent="Currency" unique_id=250623873]
+layout_mode = 0
+offset_left = 296.0
+offset_top = 6.0
+offset_right = 340.0
+offset_bottom = 30.0
+theme_override_colors/font_color = Color(0.9019608, 0.9490196, 0.92156863, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 15
+text = "0"
+
+[node name="Controls" type="Panel" parent="." unique_id=687815661]
+z_index = 60
+layout_mode = 0
+offset_left = 55.0
+offset_top = 826.0
+offset_right = 407.0
+offset_bottom = 884.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_uix4y")
+
+[node name="_Label_34" type="Label" parent="Controls" unique_id=233858489]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 7.0
+offset_right = 418.0
+offset_bottom = 56.0
+theme_override_colors/font_color = Color(0.85882354, 0.9098039, 0.8862745, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 13
+text = "WASD 移动  |  鼠标瞄准
+SPACE 冲刺   左键蓄力   E 交互   M 地图   F1 设置"
+
+[node name="Interact" type="Panel" parent="." unique_id=1115508015]
+z_index = 60
+layout_mode = 0
+offset_left = 660.0
+offset_top = 740.0
+offset_right = 940.0
+offset_bottom = 784.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxEmpty_rsupt")
+
+[node name="Text" type="Label" parent="Interact" unique_id=939101710]
+layout_mode = 0
+offset_left = -22.0
+offset_top = -564.0
+offset_right = 258.0
+offset_bottom = -536.0
+theme_override_colors/font_color = Color(1, 0.8901961, 0.63529414, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_colors/font_outline_color = Color(0.02, 0.02, 0.02, 0.92)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_constants/outline_size = 3
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_font_sizes/font_size = 18
+text = "按 E 交互"
+horizontal_alignment = 1
+
+[node name="MapFrame" type="Panel" parent="." unique_id=1284254447]
+layout_mode = 0
+offset_left = 1379.0
+offset_top = 685.0
+offset_right = 1561.0
+offset_bottom = 872.0
+theme_override_styles/panel = SubResource("StyleBoxEmpty_4qbr6")
+
+[node name="Talent" type="Button" parent="." unique_id=1803795980]
+z_index = 80
+layout_mode = 0
+offset_left = 1094.0
+offset_top = 816.0
+offset_right = 1142.0
+offset_bottom = 864.0
+tooltip_text = "已获天赋"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.49803922, 0.9019608, 0.6901961, 1)
+theme_override_colors/icon_normal_color = Color(0.49803922, 0.9019608, 0.6901961, 1)
+theme_override_colors/icon_pressed_color = Color(0.59843135, 0.92156863, 0.75215685, 1)
+theme_override_colors/icon_hover_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("2_vl1l3")
+theme_override_styles/normal = SubResource("StyleBoxEmpty_ajswf")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ky82b")
+theme_override_styles/hover = SubResource("StyleBoxFlat_8af8k")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_wkj12")
+
+[node name="Icon" type="TextureRect" parent="Talent" unique_id=1789153800]
+layout_mode = 0
+offset_left = 2.0
+offset_top = 5.0
+offset_right = 52.0
+offset_bottom = 55.0
+mouse_filter = 2
+texture = ExtResource("12_4qbr6")
+expand_mode = 1
+stretch_mode = 5

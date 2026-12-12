@@ -12,6 +12,7 @@ var active := false
 var arenas: Array = []
 var square_mode := false
 var square_rect := Rect2()
+var map_data: Node
 
 func setup_square(rect: Rect2, edge_seed := 1337) -> void:
 	square_mode = true
@@ -171,6 +172,27 @@ func clamp_position(pos: Vector2) -> Vector2:
 func constrain_position(pos: Vector2, radius: float) -> Vector2:
 	if not active:
 		return pos
+	if is_instance_valid(map_data) and map_data.cell_count() > 0:
+		if not is_blocked_at(pos, radius):
+			return pos
+		var origin: Vector2i = map_data.world_to_cell(pos)
+		var best := pos
+		var best_d := INF
+		for r in range(1, 8):
+			for y in range(origin.y - r, origin.y + r + 1):
+				for x in range(origin.x - r, origin.x + r + 1):
+					if not map_data.has_cell(Vector2i(x, y)):
+						continue
+					var center := Vector2(x, y) * 80.0 + Vector2(40.0, 40.0)
+					if is_blocked_at(center, radius):
+						continue
+					var d := center.distance_squared_to(pos)
+					if d < best_d:
+						best_d = d
+						best = center
+			if best_d < INF:
+				return best
+		return best
 	if square_mode:
 		return Vector2(
 			clampf(pos.x, square_rect.position.x + radius + 4.0, square_rect.end.x - radius - 4.0),
@@ -191,6 +213,14 @@ func constrain_position(pos: Vector2, radius: float) -> Vector2:
 func is_blocked_at(pos: Vector2, radius := 24.0) -> bool:
 	if not active:
 		return true
+	if is_instance_valid(map_data) and map_data.cell_count() > 0:
+		var samples: Array[Vector2] = [pos]
+		if radius > 0.01:
+			samples.append_array([pos + Vector2(radius, 0), pos - Vector2(radius, 0), pos + Vector2(0, radius), pos - Vector2(0, radius)])
+		for point in samples:
+			if not map_data.has_cell_at(point):
+				return true
+		return false
 	if square_mode:
 		for offset in [Vector2.ZERO, Vector2(radius, 0), Vector2(-radius, 0), Vector2(0, radius), Vector2(0, -radius)]:
 			if not square_rect.has_point(pos + offset):
@@ -214,6 +244,8 @@ func _is_point_blocked(sample: Vector2) -> bool:
 
 func _draw() -> void:
 	if not active:
+		return
+	if is_instance_valid(map_data):
 		return
 	var cam := get_viewport().get_camera_2d()
 	var view := get_viewport_rect().size
@@ -243,3 +275,4 @@ func _draw() -> void:
 			var edge := half_width_at(center_tile) + noise
 			if dist > edge:
 				draw_rect(Rect2(tx * TILE, ty * TILE, TILE + 1.0, TILE + 1.0), Color.BLACK)
+

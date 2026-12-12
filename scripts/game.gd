@@ -53,6 +53,8 @@ var dungeon_path: PackedVector2Array = PackedVector2Array()
 var dungeon_final_point := Vector2.ZERO
 var dungeon_last_safe := Vector2.ZERO
 var dungeon_mask: Node2D
+var map_data: Node
+var map_painter: Node
 var dungeon_arenas: Array = []
 var portal_node: Node2D
 var portal_timer := -1.0
@@ -116,6 +118,8 @@ const StealthGrassScript = preload("res://scripts/stealth_grass.gd")
 const WildernessPatchScript = preload("res://scripts/wilderness_patch.gd")
 const TreasureChestScript = preload("res://scripts/treasure_chest.gd")
 const TalentOrbScript = preload("res://scripts/talent_orb.gd")
+const PaintedMapScript = preload("res://scripts/map_data.gd")
+const MapPainterScript = preload("res://scripts/map_painter.gd")
 const TalentBeamScript = preload("res://scripts/talent_beam.gd")
 const MaterialPickupScript = preload("res://scripts/material_pickup.gd")
 const DungeonMaskScript = preload("res://scripts/dungeon_mask.gd")
@@ -168,6 +172,7 @@ var rival_duel_cd: Dictionary = {}
 var rival_body_cd: Dictionary = {}
 var rival_duel_tick := 0
 var lightning_cd: Dictionary = {}
+var chain_lightning_cd: Dictionary = {}
 var last_impact_sound_ms := 0
 var last_monster_hit_ms := 0
 var last_chest_hit_ms := 0
@@ -336,6 +341,7 @@ func _start_dungeon_music() -> void:
 		var tw := create_tween()
 		tw.tween_property(dungeon_music, "volume_db", MUSIC_DB, 1.2)
 func _ready() -> void:
+	RenderingServer.set_default_clear_color(Color.BLACK)
 	Engine.max_fps = 0
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -378,7 +384,8 @@ func _ready() -> void:
 			Color(0.90, 1.0, 0.90), Color(1.0, 0.89, 0.83),
 			Color(0.92, 0.88, 1.0)
 		]
-		world.modulate = chapter_tints[clampi(run_tier, 1, 5) - 1]
+		var visual_tier := 2 if run_tier == 1 else run_tier
+		world.modulate = chapter_tints[clampi(visual_tier, 1, 5) - 1]
 		if competitive_mode:
 			_apply_competitive_palette()
 	enemies.name="Enemies";projectiles.name="Projectiles";effects.name="Effects";pickups.name="Pickups";chests.name="Chests"
@@ -405,15 +412,29 @@ func _ready() -> void:
 		else:
 			dungeon_mask.setup(dungeon_path, dungeon_corridor_half_width, 7000 + run_level * 97 + run_tier * 31, dungeon_arenas)
 		add_child(dungeon_mask)
-	camera=Camera2D.new();camera.position_smoothing_enabled=not competitive_mode;camera.position_smoothing_speed=9.0
-	add_child(camera);camera.make_current();camera.global_position=player.global_position;camera.reset_smoothing()
+		map_data = PaintedMapScript.new()
+		map_data.name = "PaintedMap"
+		add_child(map_data)
+		if competitive_mode:
+			map_data.fill_rect(dungeon_mask.square_rect)
+		else:
+			map_data.fill_from_mask(dungeon_mask)
+		world.map_data = map_data
+		dungeon_mask.map_data = map_data
+		map_painter = MapPainterScript.new()
+		map_painter.name = "MapPainter"
+		add_child(map_painter)
+		map_painter.setup(map_data, camera, player)
+	camera=Camera2D.new()
+	camera.position_smoothing_enabled=false
+	player.add_child(camera)
+	camera.position=Vector2.ZERO
+	camera.make_current()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("warp="):
 			var parts := argument.trim_prefix("warp=").split(",")
 			if parts.size() == 2:
 				player.global_position = Vector2(float(parts[0]), float(parts[1]))
-				camera.global_position = player.global_position
-				camera.reset_smoothing()
 	hud=GameHUD.new();add_child(hud)
 	hud.player = player
 	hud.world = world
@@ -1304,7 +1325,6 @@ func _process(delta: float) -> void:
 		if wave != last_wave:
 			last_wave = wave
 			hud.show_toast("第 %d 波 · 敌人增强" % wave, Color("#ff9a8a"))
-	camera.global_position = player.global_position
 	camera_shake = maxf(0.0, camera_shake - delta * 26.0)
 	if camera_shake > 0.01:
 		camera.offset = Vector2(rng.randf_range(-camera_shake, camera_shake), rng.randf_range(-camera_shake, camera_shake))
@@ -1580,7 +1600,11 @@ func _grant_player_competitive_talents(talents: Array) -> void:
 		var talent_id := str(talent)
 		if not hud.upgrade_data.has(talent_id):
 			continue
+		if run_upgrades.has(talent_id):
+			continue
 		player.apply_upgrade(talent_id)
+		run_upgrades.append(talent_id)
+		run_qualities.append(1)
 		talents_granted += 1
 	if not talents.is_empty():
 		hud.show_toast("夺取剑士天赋 ×%d" % talents.size(), Color("#ffd478"))
@@ -1695,8 +1719,7 @@ func _add_local_nameplate() -> void:
 	nameplate.size = Vector2(140, 22)
 	nameplate.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	nameplate.add_theme_font_size_override("font_size", 14)
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Microsoft YaHei", "Microsoft JhengHei", "Noto Sans CJK SC"])
+	var font := preload("res://assets/fonts/NotoSansSC-Bold.otf")
 	nameplate.add_theme_font_override("font", font)
 	nameplate.add_theme_color_override("font_color", Color("#9fe8ff"))
 	nameplate.add_theme_color_override("font_outline_color", Color("#071014"))
@@ -2064,7 +2087,7 @@ func talent_orb_icon(talent: String) -> String:
 	return str(data.get("icon", "✦"))
 
 func grant_talent_orb(talent: String, quality: int) -> void:
-	if talent.is_empty() or not is_instance_valid(hud) or not hud.upgrade_data.has(talent):
+	if talent.is_empty() or not is_instance_valid(hud) or not hud.upgrade_data.has(talent) or run_upgrades.has(talent):
 		grant_random_talent()
 		return
 	player.apply_upgrade(talent, quality)
@@ -2359,6 +2382,8 @@ func process_orbitals(_delta: float) -> void:
 				try_lightning_on(enemy_node, orbit_hit_damage * 0.8, 0.22)
 			if crit and player.crit_thunder_talent:
 				try_lightning_on(enemy_node, orbit_hit_damage * 0.7, 1.0)
+			if player.chain_lightning_level > 0:
+				try_chain_lightning(enemy_node, orbit_hit_damage * 0.75, player.chain_lightning_level)
 			if player.lifesteal > 0:
 				player.heal(blade_damage * player.lifesteal)
 			if player.flame_talent:
@@ -2893,11 +2918,52 @@ func try_lightning_on(target: EmberEnemy, damage: float, chance := 1.0, cooldown
 	var key := int(target.get_instance_id())
 	if now < int(lightning_cd.get(key, 0)):
 		return false
-	if chance < 1.0 and rng.randf() > chance:
+	if chance < 1.0 and rng.randf() > minf(1.0, chance + player.lightning_chance_bonus):
 		return false
 	lightning_cd[key] = now + cooldown_ms
 	spawn_lightning_strike(target.global_position, damage * player.lightning_damage_mult, target)
 	return true
+
+func try_chain_lightning(source: EmberEnemy, damage: float, level: int) -> void:
+	if not is_instance_valid(source) or source.hp <= 0.0:
+		return
+	var now := Time.get_ticks_msec()
+	var key := int(source.get_instance_id())
+	if now < int(chain_lightning_cd.get(key, 0)):
+		return
+	var base_chance: float = [0.10, 0.25, 0.40, 0.50][clampi(level - 1, 0, 3)]
+	if rng.randf() > minf(1.0, base_chance + player.lightning_chance_bonus):
+		return
+	chain_lightning_cd[key] = now + 450
+	var points: Array[Vector2] = [source.global_position]
+	var hit_ids := {key: true}
+	var current := source
+	var jumps := mini(3 + level, 7)
+	for i in jumps:
+		var next: EmberEnemy = null
+		var best_dist := INF
+		for enemy_node in enemies.get_children():
+			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+				continue
+			var enemy := enemy_node as EmberEnemy
+			if enemy.hp <= 0.0 or hit_ids.has(int(enemy.get_instance_id())):
+				continue
+			var d := current.global_position.distance_squared_to(enemy.global_position)
+			if d < best_dist and d <= 300.0 * 300.0:
+				best_dist = d
+				next = enemy
+		if not is_instance_valid(next):
+			break
+		hit_ids[int(next.get_instance_id())] = true
+		points.append(next.global_position)
+		next.take_damage(damage * player.lightning_damage_mult * (1.0 - i * 0.08), false)
+		spawn_burst(next.global_position, Color("#bfe8ff"), 8)
+		current = next
+	if points.size() < 2:
+		return
+	var bolt := ChainLightningBolt.new()
+	bolt.setup(points)
+	effects.add_child(bolt)
 func _run_vfx_demo() -> void:
 	if not is_instance_valid(player):
 		return
@@ -3113,9 +3179,35 @@ func collect_loot(kind: String, amount: int) -> void:
 		add_run_gold(amount)
 	else:
 		add_run_material(kind, amount)
+func _spawn_death_explosion(source: EmberEnemy) -> void:
+	if not is_instance_valid(source):
+		return
+	var center := source.global_position
+	var blast_radius := 76.0
+	var blast_damage := blade_damage * 0.75
+	var fire := DeathFireBurst.new()
+	fire.setup(center)
+	fire.scale = Vector2(1.2, 1.2)
+	effects.add_child(fire)
+	spawn_burst(center, Color("#ff8a4c"), 10)
+	shake_camera(0.8)
+	for enemy_node in enemies.get_children():
+		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy or enemy_node == source:
+			continue
+		var enemy := enemy_node as EmberEnemy
+		if enemy.hp <= 0.0 or enemy.global_position.distance_to(center) > blast_radius:
+			continue
+		enemy.set_meta("no_death_explosion", true)
+		enemy.take_damage(blast_damage, false)
+		if is_instance_valid(enemy) and enemy.hp > 0.0:
+			enemy.set_meta("no_death_explosion", false)
+
 func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 	kills+=1
 	player.register_kill()
+	var can_explode := not bool(enemy.get_meta("no_death_explosion", false))
+	if can_explode and is_instance_valid(player) and player.death_explosion and not enemy.boss:
+		_spawn_death_explosion(enemy)
 	if competitive_mode and enemy.kind == "rival":
 		if rng.randf() < 0.55:
 			var talent_drop := ""
@@ -3276,12 +3368,19 @@ func available_upgrades() -> Array[String]:
 	if player.crit_chance < 0.6:
 		pool.append("blade_crit")
 	pool.append_array(["spirit_rate","spirit_power"])
+	if player.spirit_cd_reduction < 0.799:
+		pool.append("spirit_haste")
 	if player.spirit_double_stacks < 5:
 		pool.append("spirit_double")
 	pool.append("spirit_more")
 	if player.spirit_bounces < 6:
 		pool.append("spirit_bounce")
-	return pool
+	pool.append_array(["death_explosion", "chain_lightning", "lightning_amp"])
+	var fresh: Array[String] = []
+	for id in pool:
+		if not run_upgrades.has(id):
+			fresh.append(id)
+	return fresh
 func upgrade_weight(id: String) -> float:
 	match id:
 		"blade_power":
@@ -3308,6 +3407,12 @@ func upgrade_weight(id: String) -> float:
 			return 1.0
 		"thunder_power":
 			return 0.9
+		"death_explosion":
+			return 1.2
+		"chain_lightning":
+			return 1.1
+		"lightning_amp":
+			return 1.0
 		"poison_thunder":
 			return 1.2
 		"poison_gas":
@@ -3318,6 +3423,8 @@ func upgrade_weight(id: String) -> float:
 			return 1.0
 		"spirit_power":
 			return 1.8
+		"spirit_haste":
+			return 1.4
 		"rapid":
 			return 1.2
 		"multi_fan":
@@ -3522,6 +3629,24 @@ func _play_death_burst() -> void:
 	spawn_enemy_death(death_pos, Color("#9fe8ff"), false)
 	shake_camera(8.0)
 func _on_player_died()->void:
+	if not competitive_mode and dungeon_mode and is_instance_valid(player) and player.revive_charges > 0:
+		player.revive_charges -= 1
+		_play_death_burst()
+		await get_tree().create_timer(0.55).timeout
+		if not is_instance_valid(player):
+			return
+		player.visible = true
+		player.revive(0.5)
+		ended = false
+		for enemy_node in enemies.get_children():
+			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+				continue
+			enemy_node.rival_combat_target = null
+			enemy_node.target = player
+		spawn_burst(player.global_position, Color("#ffd478"), 40)
+		hud.show_toast("涅槃天赋生效 · 原地复活（剩余 %d 次）" % player.revive_charges, Color("#ffe3a2"))
+		update_hud()
+		return
 	if not competitive_mode and dungeon_mode and is_instance_valid(state) and state.consume_revive_pill():
 		_play_death_burst()
 		await get_tree().create_timer(0.55).timeout
@@ -3721,3 +3846,95 @@ class LightningStrike extends Node2D:
 		draw_circle(Vector2.ZERO, 36.0 * fade, Color(0.10, 0.34, 1.0, 0.12 * fade))
 		draw_arc(Vector2.ZERO, 46.0 * (1.0 - fade) + 16.0, 0, TAU, 32, Color(0.65, 0.88, 1.0, 0.55 * fade), 3.0)
 		draw_arc(Vector2.ZERO, 30.0, 0, TAU, 24, Color(1.0, 1.0, 1.0, 0.35 * fade), 1.5)
+
+class ChainLightningBolt extends Node2D:
+	var life := 0.30
+	var total := 0.30
+	var points: Array[Vector2] = []
+	func setup(world_points: Array[Vector2]) -> void:
+		if world_points.is_empty():
+			return
+		global_position = world_points[0]
+		points.clear()
+		for point in world_points:
+			points.append(point - global_position)
+		z_index = 12
+	func _ready() -> void:
+		queue_redraw()
+	func _process(delta: float) -> void:
+		life -= delta
+		queue_redraw()
+		if life <= 0.0:
+			queue_free()
+	func _draw() -> void:
+		if points.size() < 2:
+			return
+		var fade := clampf(life / total, 0.0, 1.0)
+		var jagged := PackedVector2Array()
+		for i in range(points.size() - 1):
+			var a := points[i]
+			var b := points[i + 1]
+			jagged.append(a)
+			var mid := a.lerp(b, 0.5)
+			var normal := (b - a).normalized().orthogonal()
+			jagged.append(mid + normal * randf_range(-10.0, 10.0))
+		jagged.append(points[points.size() - 1])
+		draw_polyline(jagged, Color(0.10, 0.28, 1.0, 0.20 * fade), 9.0, true)
+		draw_polyline(jagged, Color(0.36, 0.72, 1.0, 0.72 * fade), 4.0, true)
+		draw_polyline(jagged, Color(0.92, 0.98, 1.0, 0.95 * fade), 1.6, true)
+		for point in points:
+			draw_circle(point, 5.0 * fade, Color(0.55, 0.84, 1.0, 0.35 * fade))
+
+class DeathFireBurst extends Node2D:
+	var life := 0.38
+	var total := 0.38
+	var puffs: Array = []
+	var sparks: Array = []
+	func setup(world_pos: Vector2) -> void:
+		global_position = world_pos
+		z_index = 10
+		for i in 5:
+			var angle := TAU * float(i) / 5.0 + randf_range(-0.35, 0.35)
+			puffs.append({
+				"p": Vector2.RIGHT.rotated(angle) * randf_range(2.0, 10.0),
+				"v": Vector2.RIGHT.rotated(angle) * randf_range(20.0, 48.0),
+				"r": randf_range(10.0, 17.0),
+			})
+		for i in 11:
+			var angle := randf_range(0.0, TAU)
+			sparks.append({
+				"p": Vector2.ZERO,
+				"v": Vector2.RIGHT.rotated(angle) * randf_range(70.0, 150.0),
+				"life": randf_range(0.18, 0.34),
+			})
+	func _process(delta: float) -> void:
+		life -= delta
+		for puff in puffs:
+			puff["p"] += puff["v"] * delta
+			puff["v"] *= 0.88
+			puff["r"] += 13.0 * delta
+		for spark in sparks:
+			spark["p"] += spark["v"] * delta
+			spark["v"] *= 0.82
+			spark["life"] -= delta
+		queue_redraw()
+		if life <= 0.0:
+			queue_free()
+	func _draw() -> void:
+		var fade := clampf(life / total, 0.0, 1.0)
+		var flash := clampf((total - life) / 0.10, 0.0, 1.0)
+		if flash < 1.0:
+			draw_circle(Vector2.ZERO, 26.0 * (1.0 - flash), Color(1.0, 0.96, 0.66, 0.55 * (1.0 - flash)))
+		for puff in puffs:
+			var p: Vector2 = puff["p"]
+			var r: float = puff["r"]
+			draw_circle(p, r, Color(0.92, 0.22, 0.02, 0.42 * fade))
+			draw_circle(p + Vector2(0, -2), r * 0.68, Color(1.0, 0.48, 0.05, 0.68 * fade))
+			draw_circle(p + Vector2(-2, -3), r * 0.34, Color(1.0, 0.84, 0.30, 0.82 * fade))
+		for spark in sparks:
+			if spark["life"] <= 0.0:
+				continue
+			var p: Vector2 = spark["p"]
+			var alpha: float = clampf(spark["life"] / 0.20, 0.0, 1.0)
+			draw_line(p, p - spark["v"] * 0.035, Color(1.0, 0.55, 0.12, 0.55 * alpha), 2.0)
+			draw_circle(p, 2.2, Color(1.0, 0.88, 0.45, 0.75 * alpha))

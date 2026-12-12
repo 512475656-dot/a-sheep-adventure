@@ -12,12 +12,13 @@ signal spirit_changed(count: int, interval: float)
 
 var max_hp := 100.0
 var hp := 100.0
-var speed := 255.0
+var revive_charges := 0
+var speed := 280.5
 var damage_multiplier := 1.0
 var orbit_damage_mult := 1.0
 var crit_damage_mult := 1.8
 var attack_speed_multiplier := 1.0
-var crit_chance := 0.08
+var crit_chance := 0.10
 var multishot := 2
 var projectile_damage_mult := 1.0
 var attack_range_mult := 1.0
@@ -40,6 +41,9 @@ var spirit_thunder_talent := false
 var poison_thunder_talent := false
 var lightning_damage_mult := 1.0
 var dash_thunder_talent := false
+var death_explosion := false
+var chain_lightning_level := 0
+var lightning_chance_bonus := 0.0
 var level_damage_mult := 1.0
 var pierce := 0
 var burn := false
@@ -72,6 +76,7 @@ var spirit_count := 1
 var spirit_double_stacks := 0
 var spirit_interval := 3.5
 var spirit_timer := 1.5
+var spirit_cd_reduction := 0.0
 var spirit_damage_mult := 1.0
 var blade_knockback := 0.0
 const SPIRIT_BASE_DAMAGE := 24.0
@@ -84,9 +89,9 @@ const MAX_BLADES := 180
 var alive := true
 var in_grass := false
 var invulnerable := 0.0
-var dash_cd := 0.0
-var dash_extra_max := 0
-var dash_extra_charges := 0
+var dash_cd := 0.0          # time left until the next dash charge comes back
+var dash_extra_max := 0     # bonus dash charges granted by talents
+var dash_charges := 1       # dash charges currently available (1 base + bonuses)
 var dash_trail_enabled := false
 var dash_afterimage_enabled := true
 var dash_speed_mult := 1.0
@@ -466,10 +471,7 @@ func _physics_process(delta: float) -> void:
 	if not scabbard_refill_active and scabbard_stored > 0:
 		_try_scabbard_refill()
 	invulnerable = maxf(0.0, invulnerable - delta)
-	var dash_cd_before := dash_cd
-	dash_cd = maxf(0.0, dash_cd - delta)
-	if dash_cd_before > 0.0 and dash_cd <= 0.0:
-		dash_extra_charges = dash_extra_max
+	_tick_dash_charges(delta)
 	ability_cd = maxf(0.0, ability_cd - delta)
 	attack_cd = maxf(0.0, attack_cd - delta)
 	if rune_charges < rune_max_charges:
@@ -483,7 +485,7 @@ func _physics_process(delta: float) -> void:
 	if sword_spirit_unlocked:
 		spirit_timer -= delta
 		if spirit_timer <= 0.0:
-			spirit_timer = spirit_interval
+			spirit_timer = spirit_cooldown()
 			game.cast_spirit_swords(spirit_count, SPIRIT_BASE_DAMAGE * damage_multiplier * spirit_damage_mult * level_damage_mult)
 	if Input.is_action_just_pressed("weapon_1"):
 		equip_weapon(0)
@@ -510,6 +512,10 @@ func _physics_process(delta: float) -> void:
 		velocity = dash_dir * 780.0 * dash_speed_mult
 		move_and_slide()
 		update_blades()
+		# The dash lock-out returns early, so push the cooldown/charge readout here
+		# as well: otherwise the refill bar freezes for the whole dash and snaps.
+		dash_changed.emit(get_dash_ratio())
+		ability_changed.emit(get_ability_ratio())
 		queue_redraw()
 		return
 	velocity = movement * speed
@@ -527,13 +533,14 @@ func _physics_process(delta: float) -> void:
 				rune_charges -= 1
 				rune_recharge = 5.0
 				game.cast_rune_spell(global_position, aim_dir, rune_poison_mode, rune_range_ratio())
-	if Input.is_action_just_pressed("dash") and (dash_cd <= 0.0 or dash_extra_charges > 0):
+	if Input.is_action_just_pressed("dash") and dash_charges > 0:
 		dash_dir = movement.normalized() if movement.length() > 0.1 else aim_dir
 		dash_time = 0.20
-		if dash_cd <= 0.0:
-			dash_cd = DASH_BASE_CD * dash_cd_mult
-		else:
-			dash_extra_charges -= 1
+		dash_charges -= 1
+		# The refill bar starts running as soon as the first charge is spent and
+		# keeps filling one charge at a time instead of waiting for the last dash.
+		if dash_cd <= 0.0 and dash_charges < get_dash_max_charges():
+			dash_cd = dash_charge_time()
 		if dash_afterimage_enabled:
 			dash_afterimage_timer = 0.0
 			spawn_dash_afterimage()
@@ -556,8 +563,35 @@ func _physics_process(delta: float) -> void:
 	ability_changed.emit(get_ability_ratio())
 	queue_redraw()
 
+func get_dash_max_charges() -> int:
+	return 1 + dash_extra_max
+
+func dash_charge_time() -> float:
+	return maxf(0.05, DASH_BASE_CD * dash_cd_mult)
+
+func _tick_dash_charges(delta: float) -> void:
+	var dash_max := get_dash_max_charges()
+	if dash_charges > dash_max:
+		dash_charges = dash_max
+	if dash_charges >= dash_max:
+		dash_cd = 0.0
+		return
+	if dash_cd <= 0.0:
+		dash_cd = dash_charge_time()
+	dash_cd = maxf(0.0, dash_cd - delta)
+	if dash_cd <= 0.0:
+		dash_charges += 1
+		if dash_charges < dash_max:
+			dash_cd = dash_charge_time()
+
 func get_dash_ratio() -> float:
-	return clampf(1.0 - dash_cd / (DASH_BASE_CD * dash_cd_mult), 0.0, 1.0)
+	if dash_charges >= get_dash_max_charges():
+		return 1.0
+	var total := dash_charge_time()
+	return clampf(1.0 - dash_cd / total, 0.0, 1.0)
+
+func spirit_cooldown() -> float:
+	return maxf(0.35, spirit_interval * (1.0 - spirit_cd_reduction))
 
 func spawn_dash_afterimage() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(body_sprite):
@@ -767,9 +801,15 @@ func apply_upgrade(id: String, power := 1) -> void:
 		"dash_thunder":
 			dash_thunder_talent = true
 			dash_thunder_power = maxi(dash_thunder_power, maxi(1, power))
+		"death_explosion":
+			death_explosion = true
+		"chain_lightning":
+			chain_lightning_level = maxi(chain_lightning_level, clampi(maxi(1, power), 1, 4))
+		"lightning_amp":
+			lightning_chance_bonus = minf(0.8, lightning_chance_bonus + 0.20)
 		"dash_charge":
 			dash_extra_max = mini(5, dash_extra_max + maxi(1, power))
-			dash_extra_charges = dash_extra_max
+			dash_charges = get_dash_max_charges()
 		"dash_light":
 			if dash_cd_mult > 0.25:
 				dash_cd_mult *= pow(0.5, q)
@@ -798,7 +838,7 @@ func apply_upgrade(id: String, power := 1) -> void:
 				if spirit_double_stacks < 5:
 					spirit_double_stacks += 1
 					spirit_count *= 2
-			spirit_changed.emit(spirit_count, spirit_interval)
+			spirit_changed.emit(spirit_count, spirit_cooldown())
 		"outer_ring":
 			orbit_rings = mini(2, orbit_rings + 1)
 			blades_changed.emit(orbit_count, orbit_rings)
@@ -819,12 +859,17 @@ func apply_upgrade(id: String, power := 1) -> void:
 			queue_redraw()
 		"spirit_rate":
 			spirit_interval = maxf(0.55, spirit_interval / pow(1.25, q))
-			spirit_changed.emit(spirit_count, spirit_interval)
+			spirit_changed.emit(spirit_count, spirit_cooldown())
+		"spirit_haste":
+			# 剑灵归心: 追踪飞剑冷却 -20% per layer, capped at -80%.
+			spirit_cd_reduction = minf(0.8, spirit_cd_reduction + 0.2 * q)
+			spirit_timer = minf(spirit_timer, spirit_cooldown())
+			spirit_changed.emit(spirit_count, spirit_cooldown())
 		"spirit_power":
 			spirit_damage_mult *= 1.0 + 0.3 * q
 		"spirit_more":
 			spirit_count += 2 * maxi(1, power)
-			spirit_changed.emit(spirit_count, spirit_interval)
+			spirit_changed.emit(spirit_count, spirit_cooldown())
 		"spirit_bounce":
 			spirit_bounces = mini(6, spirit_bounces + maxi(1, power))
 		"impact":

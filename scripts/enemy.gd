@@ -167,6 +167,9 @@ func setup(owner_game: Node, player: EmberPlayer, enemy_kind: String, difficulty
 		]
 		rival_weapon_texture = load(rival_weapon_paths[randi_range(0, rival_weapon_paths.size() - 1)])
 		rival_blade_rotation_offset = PI * 0.5
+	elif kind == "boss":
+		rival_weapon_texture = load("res://tiles/short_sword_01.png")
+		rival_blade_rotation_offset = PI * 0.5
 	xp_value = int(xp_value * (1.0 + (enemy_level - 1) * 0.08))
 	hp = max_hp
 
@@ -238,7 +241,7 @@ func _apply_shared_rival_talent(talent_id: String) -> void:
 				rival_blade_scale *= 1.15
 				for blade in rival_blades:
 					if is_instance_valid(blade):
-						blade.scale = Vector2(RIVAL_BLADE_BASE_SCALE, RIVAL_BLADE_BASE_SCALE) * rival_visual_scale()
+						blade.scale = Vector2(rival_blade_visual_scale(), rival_blade_visual_scale())
 		"blade_crit", "hunter":
 			rival_crit_chance = minf(0.65, rival_crit_chance + 0.08)
 		"flame_talent", "wind_talent", "thunder_talent", "crit_thunder", "dash_thunder", "thunder_power":
@@ -897,12 +900,19 @@ func _physics_process(delta: float) -> void:
 	_set_facing(dir.x)
 	queue_redraw()
 
+func rival_blade_visual_scale() -> float:
+	return RIVAL_BLADE_BASE_SCALE * rival_visual_scale() * (1.3 if boss else 1.0)
+
 func _create_rival_blade_sprite() -> void:
 	var rival_blade := Sprite2D.new()
 	rival_blade.texture = rival_weapon_texture if rival_weapon_texture else load("res://tiles/short_sword_01.png")
-	rival_blade.scale = Vector2(RIVAL_BLADE_BASE_SCALE, RIVAL_BLADE_BASE_SCALE) * rival_visual_scale()
+	rival_blade.scale = Vector2(rival_blade_visual_scale(), rival_blade_visual_scale())
 	rival_blade.modulate = Color.WHITE
-	rival_blade.z_index = 2
+	if boss:
+		rival_blade.z_index = 0
+		rival_blade.show_behind_parent = true
+	else:
+		rival_blade.z_index = 2
 	add_child(rival_blade)
 	rival_blades.append(rival_blade)
 	rival_blade_strengths.append((game.player.blade_strength_max if is_instance_valid(game) and is_instance_valid(game.player) else 30.0) * rival_blade_strength_mult)
@@ -948,7 +958,7 @@ func increase_rival_blade_size() -> void:
 	rival_blade_scale *= 1.3
 	for blade in rival_blades:
 		if is_instance_valid(blade):
-			blade.scale = Vector2(RIVAL_BLADE_BASE_SCALE, RIVAL_BLADE_BASE_SCALE) * rival_visual_scale()
+			blade.scale = Vector2(rival_blade_visual_scale(), rival_blade_visual_scale())
 
 func combat_power() -> float:
 	return rival_blade_count * rival_blade_scale * (1.0 + rival_talents.size() * 0.12) + max_hp * 0.25
@@ -1082,30 +1092,43 @@ func _update_rival_orbit_blades(delta: float) -> void:
 		return
 	rival_orbit_angle = fmod(rival_orbit_angle + delta * (4.5 + rival_rings * 0.6) * rival_spin_mult, TAU)
 	for i in rival_blades.size():
-		var ring := i % rival_rings
+		var ring := rival_ring_for_index(i)
 		var ring_count := rival_ring_count(ring)
 		var slot := rival_ring_slot(i)
 		var blade_angle := rival_orbit_angle + TAU * slot / ring_count + ring * PI / ring_count
 		var blade_radius := (48.0 + ring * 28.0) * rival_range_mult + rival_orbit_bonus
+		if boss:
+			blade_radius *= 1.35
 		if rival_blade_count > 20:
 			blade_radius += float(rival_blade_count - 20) * 2.2
 		rival_blades[i].position = Vector2.RIGHT.rotated(blade_angle) * blade_radius
 		rival_blades[i].rotation = blade_angle + rival_blade_rotation_offset
 
+func rival_first_ring_capacity() -> int:
+	if is_instance_valid(game) and is_instance_valid(game.player):
+		return maxi(1, game.player.max_blades())
+	return 20
+
+func rival_ring_for_index(index: int) -> int:
+	var first_cap := rival_first_ring_capacity()
+	if index < first_cap:
+		return 0
+	if rival_rings <= 1:
+		return 0
+	return 1
+
 func rival_ring_count(ring: int) -> int:
 	var amount := 0
 	for i in rival_blades.size():
-		if i % maxi(1, rival_rings) == ring:
+		if rival_ring_for_index(i) == ring:
 			amount += 1
 	return maxi(1, amount)
 
 func rival_ring_slot(index: int) -> int:
-	var ring := index % maxi(1, rival_rings)
-	var slot := 0
-	for i in index:
-		if i % maxi(1, rival_rings) == ring:
-			slot += 1
-	return slot
+	var ring := rival_ring_for_index(index)
+	if ring == 0:
+		return index
+	return index - rival_first_ring_capacity()
 
 func apply_knockback(force: Vector2) -> void:
 	knockback_velocity = (knockback_velocity + force * 3.0).limit_length(900.0)
@@ -1181,8 +1204,13 @@ func _draw() -> void:
 		draw_circle(Vector2(0, -rad - 18), 4.0, Color(1.0, 0.45, 0.25, 0.9 * mark_alpha))
 		draw_arc(Vector2.ZERO, rad + 7.0, 0.0, TAU, 28, Color(1.0, 0.45, 0.25, 0.55 * mark_alpha), 2.0)
 	if kind == "rival" or boss:
-		for r in rival_rings:
+		var used_rings := 1
+		for i in rival_blades.size():
+			used_rings = maxi(used_rings, rival_ring_for_index(i) + 1)
+		for r in used_rings:
 			var ring_radius := (48.0 + r * 28.0) * rival_range_mult + rival_orbit_bonus
+			if boss:
+				ring_radius *= 1.35
 			draw_arc(Vector2.ZERO, ring_radius, 0, TAU, 64, Color(1.0, 0.82, 0.35, 0.42), 2.0)
 			draw_arc(Vector2.ZERO, ring_radius - 3.0, 0, TAU, 64, Color(1.0, 0.9, 0.55, 0.16), 1.0)
 	if alert_active and observe_timer > 0.0 and not boss and kind != "rival":
@@ -1194,9 +1222,9 @@ func _draw() -> void:
 		draw_circle(alert_pos, 11.0 * alert_scale, Color(warn_color, 0.16 + alert_pulse * 0.14))
 		draw_string(ThemeDB.fallback_font, alert_pos + Vector2(-alert_size * 0.16 + 1, alert_size * 0.34 + 1), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, alert_size, Color(0.05, 0.02, 0.01, 0.95))
 		draw_string(ThemeDB.fallback_font, alert_pos + Vector2(-alert_size * 0.16, alert_size * 0.34), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, alert_size, warn_color)
-	if (elite or boss) and not mouse_variant:
-		draw_rect(Rect2(-rad, -rad-8, rad*2, 4), Color("#172126"))
-		draw_rect(Rect2(-rad, -rad-8, rad*2*clampf(hp/max_hp,0,1), 4), c)
+	if elite and not boss and not mouse_variant:
+		draw_rect(Rect2(-rad, -rad-8, rad*2, 4), Color(0.32, 0.34, 0.36, 0.85))
+		draw_rect(Rect2(-rad, -rad-8, rad*2*clampf(hp/max_hp,0,1), 4), Color(0.95, 0.96, 0.97, 0.98))
 	if enemy_level > 1:
 		draw_string(ThemeDB.fallback_font, Vector2(-14, -rad - 14), "Lv%d" % enemy_level, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#ffd9a0"))
 	if boss and boss_windup > 0.0:

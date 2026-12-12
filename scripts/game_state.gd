@@ -12,21 +12,22 @@ const EQUIPMENT_NAMES := {
 	"pants": "裤子", "shoes": "鞋子"
 }
 const REALMS := ["炼气", "筑基", "金丹", "元婴", "化神", "炼虚", "合体", "大乘"]
+const TALENT_RESET_COST := 10
 const TALENT_ORDER := [
 	"dash_extra", "vitality", "sword_drop", "orbit_strength", "boss_damage",
 	"spirit_stone", "move_speed", "orbit_spin", "initial_orbit", "initial_spirit",
 	"gold_gain", "xp_gain", "crit_chance", "crit_damage", "blade_strength",
 	"lifesteal", "dash_cooldown", "blade_size", "damage_reduction", "chest_luck", "orbit_gift",
-	"spirit_extra", "pickup_range", "level_heal", "rune_mark", "scabbard_cap"
+	"spirit_extra", "pickup_range", "level_heal", "rune_mark", "scabbard_cap", "revive"
 ]
 const TALENTS := {
-	"dash_extra": {"name": "幻影步", "desc": "局内冲刺次数 +1", "cost": 4},
+	"dash_extra": {"name": "幻影步", "desc": "局内冲刺次数 +1，最多 2 层（共 +2 次冲刺）", "cost": 4},
 	"vitality": {"name": "厚土身", "desc": "生命上限 +20%", "cost": 4},
 	"sword_drop": {"name": "御剑机缘", "desc": "紫色天赋出现概率 +3%", "cost": 5},
 	"orbit_strength": {"name": "护体真意", "desc": "绕剑强度 +12%", "cost": 6},
 	"boss_damage": {"name": "屠戮", "desc": "对 BOSS 伤害 +15%", "cost": 8},
 	"spirit_stone": {"name": "灵石亲和", "desc": "灵石掉落概率 +5%", "cost": 6},
-	"move_speed": {"name": "踏云", "desc": "移动速度 +10%", "cost": 4},
+	"move_speed": {"name": "踏云", "desc": "移动速度 +5%", "cost": 4},
 	"orbit_spin": {"name": "疾旋", "desc": "绕剑旋转速度 +10%", "cost": 5},
 	"initial_orbit": {"name": "起手剑", "desc": "初始绕剑 +1", "cost": 6},
 	"initial_spirit": {"name": "起手飞剑", "desc": "初始追踪飞剑 +1", "cost": 8},
@@ -36,6 +37,7 @@ const TALENTS := {
 	"crit_damage": {"name": "破军", "desc": "暴击伤害 +20%", "cost": 7},
 	"blade_strength": {"name": "御剑术", "desc": "追踪飞剑数量 +1", "cost": 6},
 	"scabbard_cap": {"name": "剑匣扩容", "desc": "剑匣容量 +8/层，最高 50 把", "cost": 9},
+	"revive": {"name": "涅槃", "desc": "局内死亡时消耗 1 层原地复活，每层可复活 1 次", "cost": 12},
 	"lifesteal": {"name": "虹吸", "desc": "生命汲取 +2%", "cost": 10},
 	"dash_cooldown": {"name": "轻身", "desc": "冲刺冷却 -15%", "cost": 7},
 	"blade_size": {"name": "剑术", "desc": "绕剑伤害 +1%", "cost": 8},
@@ -231,8 +233,22 @@ func talent_order() -> Array:
 func talent_by_id(id: String) -> Dictionary:
 	return TALENTS.get(id, {})
 
+# Per-talent layer caps; anything not listed caps at 5.
+# 幻影步 (dash_extra) is limited to 2 layers => +2 dash charges, the rest of the
+# pool comes from the in-run 连续冲刺 talent.
+const TALENT_MAX_LEVEL := {"dash_extra": 2}
+
+func talent_max_level(id: String) -> int:
+	return int(TALENT_MAX_LEVEL.get(id, 5))
+
+func talent_capacity() -> int:
+	var total := 0
+	for key in TALENT_ORDER:
+		total += talent_max_level(key)
+	return total
+
 func talent_level(id: String) -> int:
-	return clampi(int(talents.get(id, 0)), 0, 5)
+	return clampi(int(talents.get(id, 0)), 0, talent_max_level(id))
 
 func talent_active(id: String) -> bool:
 	return talent_level(id) > 0
@@ -249,7 +265,7 @@ func talent_count() -> int:
 	return total
 
 func activate_talent(id: String) -> bool:
-	if not TALENTS.has(id) or talent_level(id) >= 5:
+	if not TALENTS.has(id) or talent_level(id) >= talent_max_level(id):
 		return false
 	var cost := talent_cost(id)
 	if int(material_bag.get("灵石", 0)) < cost:
@@ -261,9 +277,9 @@ func activate_talent(id: String) -> bool:
 	return true
 
 func reset_talents() -> bool:
-	if gold < 1000:
+	if gold < TALENT_RESET_COST:
 		return false
-	gold -= 1000
+	gold -= TALENT_RESET_COST
 	talents.clear()
 	save_state()
 	return true
@@ -402,6 +418,7 @@ func apply_to_player(player) -> void:
 	player.max_hp += float(s["hp"])
 	player.speed += float(s["speed"])
 	player.scabbard_bonus = talent_level("scabbard_cap") * 8
+	player.revive_charges = talent_level("revive")
 	var vitality_lv := talent_level("vitality")
 	var move_lv := talent_level("move_speed")
 	var spin_lv := talent_level("orbit_spin")
@@ -420,7 +437,7 @@ func apply_to_player(player) -> void:
 	if vitality_lv > 0:
 		player.max_hp *= 1.0 + 0.20 * float(vitality_lv)
 	if move_lv > 0:
-		player.speed *= 1.0 + 0.10 * float(move_lv)
+		player.speed *= 1.0 + 0.05 * float(move_lv)
 	if spin_lv > 0:
 		player.orbit_speed *= 1.0 + 0.10 * float(spin_lv)
 	if crit_lv > 0:
@@ -435,7 +452,7 @@ func apply_to_player(player) -> void:
 		player.orbit_damage_mult *= 1.0 + 0.01 * float(size_lv)
 	if dash_lv > 0:
 		player.dash_extra_max = mini(5, player.dash_extra_max + dash_lv)
-		player.dash_extra_charges = player.dash_extra_max
+		player.dash_charges = player.get_dash_max_charges()
 	if dash_cd_lv > 0:
 		player.dash_cd_mult *= pow(0.85, float(dash_cd_lv))
 	if spirit_lv > 0:
@@ -565,7 +582,7 @@ func load_state() -> void:
 		for key in TALENT_ORDER:
 			var value = saved_talents.get(key, 0)
 			var level := 1 if typeof(value) == TYPE_BOOL and value else int(value)
-			talents[key] = clampi(level, 0, 5)
+			talents[key] = clampi(level, 0, talent_max_level(key))
 	tech_end_time = float(parsed.get("tech_end_time", tech_end_time))
 	outside_skin = str(parsed.get("outside_skin", outside_skin))
 	if outside_skin not in ["male", "female"]:

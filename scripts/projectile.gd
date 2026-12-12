@@ -51,18 +51,9 @@ func _ready() -> void:
 	collision_mask = 2 if friendly else 1
 	monitoring = true
 	var shape:=CollisionShape2D.new();var circle:=CircleShape2D.new();circle.radius=5 if friendly else 7;shape.shape=circle;add_child(shape)
-	var visual := Sprite2D.new()
-	if not friendly:
-		var visual_texture = load("res://tiles/magic_dust_01.png")
-		if visual_texture:
-			visual.texture = visual_texture
-			visual.scale = Vector2(0.7, 0.7)
-			visual.rotation = direction.angle()
-			visual.modulate = color
-			add_child(visual)
 	body_entered.connect(_on_body_entered); queue_redraw()
 	var parent := get_parent()
-	if parent and parent.get_child_count() < 120:
+	if friendly and parent and parent.get_child_count() < 120:
 		_build_trail()
 
 func _build_trail() -> void:
@@ -133,7 +124,22 @@ func _draw() -> void:
 		draw_circle(direction * 10.0, 5.0, Color(color, 1.0))
 		draw_circle(direction * 10.0, 2.5, Color.WHITE)
 	else:
-		draw_circle(Vector2.ZERO, 13.0, Color(color,0.12))
-		draw_arc(Vector2.ZERO, 7.0, 0, TAU, 12, Color(color, 0.5), 2)
+		var back := -direction
+		var side := direction.orthogonal()
+		draw_colored_polygon(PackedVector2Array([
+			back * 5.0 + side * 4.0,
+			back * 30.0,
+			back * 5.0 - side * 4.0,
+		]), Color(0.95, 0.16, 0.05, 0.30))
+		draw_line(back * 4.0, back * 22.0, Color(1.0, 0.24, 0.08, 0.40), 4.0)
+		draw_line(back * 3.0, back * 14.0, Color(1.0, 0.58, 0.16, 0.55), 2.0)
+		draw_circle(Vector2.ZERO, 15.0, Color(0.95, 0.12, 0.04, 0.12))
+		draw_circle(Vector2.ZERO, 9.5, Color(0.72, 0.04, 0.02, 0.92))
+		draw_circle(Vector2.ZERO, 6.8, Color(1.0, 0.22, 0.03, 0.98))
+		draw_circle(Vector2.ZERO, 4.0, Color(1.0, 0.62, 0.12, 1.0))
+		draw_circle(Vector2.ZERO, 2.0, Color(1.0, 0.96, 0.78, 1.0))
+		draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 20, Color(1.0, 0.62, 0.18, 0.55), 1.5)
+		draw_circle(direction * 8.0, 2.2, Color(1.0, 0.82, 0.35, 0.9))
+		draw_circle(-side * 7.0 + back * 6.0, 1.4, Color(1.0, 0.30, 0.08, 0.8))
 	if flash_time > 0.0:
 		draw_circle(Vector2.ZERO, 8.0, Color(1.0, 1.0, 1.0, clampf(flash_time / 0.08, 0.0, 1.0)))
