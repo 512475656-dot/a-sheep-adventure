@@ -670,9 +670,9 @@ theme_override_styles/panel = SubResource("StyleBoxEmpty_rsupt")
 
 [node name="Text" type="Label" parent="Interact" unique_id=939101710]
 layout_mode = 0
-offset_left = -22.0
+offset_left = 33.0
 offset_top = -564.0
-offset_right = 258.0
+offset_right = 313.0
 offset_bottom = -536.0
 theme_override_colors/font_color = Color(1, 0.8901961, 0.63529414, 1)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
