@@ -851,7 +851,7 @@ func _run_dungeon_flow_test() -> void:
 	if is_instance_valid(hud) and is_instance_valid(hud.upgrade_panel):
 		hud._pick(available_upgrades()[0])
 	await get_tree().create_timer(0.2).timeout
-	print("FLOW_AFTER_START level=%d upgrades=%d talent_label=%s" % [run_level, run_upgrades.size(), hud.xp_text_label.text if is_instance_valid(hud) else "?"])
+	print("FLOW_AFTER_START level=%d upgrades=%d" % [run_level, run_upgrades.size()])
 	if dungeon_mode:
 		for mini_point in dungeon_mini_points:
 			player.global_position = mini_point
