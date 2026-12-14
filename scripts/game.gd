@@ -2050,8 +2050,14 @@ func open_chest(pos: Vector2) -> void:
 func _clamp_dungeon_items() -> void:
 	if not is_instance_valid(dungeon_mask):
 		return
+	var magnet_reach: float = 0.0
+	if is_instance_valid(player):
+		magnet_reach = magnet_radius() * 1.15
 	for node in pickups.get_children():
 		if not is_instance_valid(node) or not node is Node2D:
+			continue
+		# Magnetised pickups fly straight through walls to the player.
+		if magnet_reach > 0.0 and node.global_position.distance_to(player.global_position) < magnet_reach:
 			continue
 		var radius := 24.0
 		if node is WeaponPickup:
