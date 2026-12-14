@@ -84,11 +84,11 @@ func _physics_process(delta: float) -> void:
 					target = game.nearest_sword_target(global_position, max_range)
 	if is_instance_valid(target):
 		var desired := (target.global_position - global_position).normalized()
-		if not hostile and is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
+		if is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
 			route_timer -= delta
 			if route_timer <= 0.0:
 				route_timer = 0.18
-				route_points = game.dungeon_mask.route_between(global_position, target.global_position)
+				route_points = game.dungeon_mask.find_route(global_position, target.global_position)
 				route_index = 0
 			while route_index < route_points.size() and global_position.distance_to(route_points[route_index]) < 30.0:
 				route_index += 1
@@ -111,7 +111,20 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
 		if game.dungeon_mask.is_blocked_at(global_position, 6.0):
 			global_position = game.dungeon_mask.constrain_position(global_position, 6.0)
-			direction = (game.dungeon_mask.nearest_point(global_position) - global_position).normalized()
+			# Steer along the A* route instead of the corridor spine.
+			var escape_point := target.global_position if is_instance_valid(target) else origin_pos
+			if route_index < route_points.size():
+				escape_point = route_points[route_index]
+			elif is_instance_valid(target):
+				var fresh: PackedVector2Array = game.dungeon_mask.find_route(global_position, target.global_position)
+				if fresh.size() > 0:
+					route_points = fresh
+					route_index = 0
+					escape_point = route_points[0]
+			var escape_dir := escape_point - global_position
+			if escape_dir.length() > 0.5:
+				direction = escape_dir.normalized()
+				route_timer = minf(route_timer, 0.05)
 	rotation = direction.angle() + weapon_rotation_offset
 	trail.append(global_position)
 	if trail.size() > 16:

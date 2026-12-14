@@ -57,6 +57,10 @@ var boss_dash_cd := 3.0
 var boss_volley_left := 0
 var boss_volley_timer := 0.0
 var boss_volley_interval := 1.4
+var boss_rage := 0.0
+var boss_armor := 0.0
+const BOSS_RAGE_MAX := 100.0
+const BOSS_ARMOR_TIME := 2.0
 var boss_dash_time := 0.0
 var boss_dash_duration := 0.35
 var boss_dash_distance := 399.0
@@ -451,6 +455,10 @@ func _move_dungeon_safe() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target) or not target.alive: return
+	if boss and boss_armor > 0.0:
+		boss_armor = maxf(0.0, boss_armor - delta)
+	if boss and boss_armor > 0.0:
+		knockback_velocity = Vector2.ZERO
 	if knockback_velocity.length_squared() > 1.0:
 		global_position += knockback_velocity * delta
 		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, 1500.0 * delta)
@@ -1131,6 +1139,8 @@ func rival_ring_slot(index: int) -> int:
 	return index - rival_first_ring_capacity()
 
 func apply_knockback(force: Vector2) -> void:
+	if boss and boss_armor > 0.0:
+		return
 	knockback_velocity = (knockback_velocity + force * 3.0).limit_length(900.0)
 
 func enable_sixth_skill() -> void:
@@ -1149,6 +1159,19 @@ func apply_poison(dps: float, duration := 3.0) -> void:
 	if is_instance_valid(game):
 		game.spawn_burst(global_position + Vector2(0, -8), Color("#6fe37a"), 9)
 
+func _add_boss_rage(amount: float) -> void:
+	boss_rage = minf(BOSS_RAGE_MAX, boss_rage + maxf(2.0, amount * 0.35))
+	if boss_rage >= BOSS_RAGE_MAX:
+		boss_rage = 0.0
+		boss_armor = BOSS_ARMOR_TIME
+		# Super armor: immune to knockback/stun and immediately casts a skill.
+		boss_dash_cd = 0.0
+		boss_windup = 0.25
+		_fire_boss_radial_volley()
+		if is_instance_valid(game):
+			game.spawn_burst(global_position, Color("#ffd478"), 24)
+			game.shake_camera(3.0)
+
 func take_damage(amount: float, ignite := false, crit := false, hit_sound := true, apply_stun := true) -> void:
 	if hp <= 0: return
 	if hit_sound and is_instance_valid(game):
@@ -1157,6 +1180,8 @@ func take_damage(amount: float, ignite := false, crit := false, hit_sound := tru
 		stun_time = maxf(stun_time, 0.4)
 	hp -= amount
 	hit_flash = 0.16
+	if boss and hp > 0.0:
+		_add_boss_rage(amount)
 	_refresh_aggro()
 	if ignite: burn_time = maxf(burn_time, 3.0)
 	if ignite and is_instance_valid(game):
@@ -1222,11 +1247,12 @@ func _draw() -> void:
 		draw_circle(alert_pos, 11.0 * alert_scale, Color(warn_color, 0.16 + alert_pulse * 0.14))
 		draw_string(ThemeDB.fallback_font, alert_pos + Vector2(-alert_size * 0.16 + 1, alert_size * 0.34 + 1), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, alert_size, Color(0.05, 0.02, 0.01, 0.95))
 		draw_string(ThemeDB.fallback_font, alert_pos + Vector2(-alert_size * 0.16, alert_size * 0.34), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, alert_size, warn_color)
-	if elite and not boss and not mouse_variant:
-		draw_rect(Rect2(-rad, -rad-8, rad*2, 4), Color(0.32, 0.34, 0.36, 0.85))
-		draw_rect(Rect2(-rad, -rad-8, rad*2*clampf(hp/max_hp,0,1), 4), Color(0.95, 0.96, 0.97, 0.98))
 	if enemy_level > 1:
 		draw_string(ThemeDB.fallback_font, Vector2(-14, -rad - 14), "Lv%d" % enemy_level, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#ffd9a0"))
+	if boss and boss_armor > 0.0:
+		var armor_pulse := 0.5 + 0.5 * sin(phase * 16.0)
+		draw_arc(Vector2.ZERO, rad + 22.0, 0, TAU, 40, Color(1.0, 0.85, 0.35, 0.55 + armor_pulse * 0.35), 4.0)
+		draw_circle(Vector2.ZERO, rad + 16.0, Color(1.0, 0.80, 0.30, 0.10))
 	if boss and boss_windup > 0.0:
 		var pulse := 0.5 + 0.5 * sin(phase * 18.0)
 		draw_circle(Vector2.ZERO, rad + 18.0, Color(1.0, 0.25, 0.08, 0.10))

@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://budl6fr1lfc67"]
 
-[ext_resource path="res://scripts/app.gd" type="Script" id="1"]
+[ext_resource type="Script" uid="uid://dhy5eo860vyhx" path="res://scripts/app.gd" id="1"]
 
-[node name="EmberEcho" type="Node"]
+[node name="EmberEcho" type="Node" unique_id=394867603]
 script = ExtResource("1")
