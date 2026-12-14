@@ -93,6 +93,9 @@ var mask_world_size := Vector2(1600.0, 900.0)
 		_apply_shader_params()
 
 func setup(camera_node: Camera2D, mask_node: Node = null, puddle_parent: Node = null) -> void:
+	if OS.get_cmdline_user_args().has("puddle_max"):
+		shape_variation = 5.0
+		size_random = 5.0
 	camera = camera_node
 	mask_source = mask_node
 	world_node = puddle_parent

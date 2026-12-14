@@ -46,10 +46,16 @@ float cell_density(vec2 c, vec2 local, float shape_var, float size_rnd, float we
 	float d1 = length(local - off1) / max(0.04, radius1);
 	float d2 = length(local - off2) / max(0.04, radius2);
 	float d3 = length(local - off3) / max(0.04, radius3);
-	float wob = sin(local.x * 5.5 + c.y * 1.7) + cos(local.y * 4.5 + c.x * 2.1) + 0.6 * sin((local.x + local.y) * 8.0 + c.x * 3.7);
-	d1 += wob * 0.12 * (0.2 + shape_var);
-	d2 += wob * 0.10 * (0.2 + shape_var);
-	d3 += wob * 0.08 * (0.2 + shape_var);
+	// Domain bend: smooth low-frequency warp instead of radial spikes.
+	vec2 bend = vec2(
+		sin(local.y * 3.1 + c.x * 2.3) + 0.5 * sin(local.x * 2.3 + c.y * 1.7),
+		cos(local.x * 2.9 + c.y * 2.1) + 0.5 * cos(local.y * 2.2 + c.x * 1.9)
+	);
+	local += bend * 0.055 * shape_var;
+	float radial_wave = sin(local.x * 3.4 + local.y * 2.7 + c.x * 1.3) * 0.03 * shape_var;
+	d1 += radial_wave;
+	d2 += radial_wave * 0.8;
+	d3 += radial_wave * 0.6;
 	float k = 0.0;
 	k += max(0.0, 1.0 - d1);
 	k += max(0.0, 1.0 - d2) * 0.82;
@@ -62,7 +68,7 @@ void fragment() {
 	vec2 warp = vec2(
 		sin(world.x * 0.0081 + world.y * 0.0027),
 		cos(world.y * 0.0073 - world.x * 0.0019)
-	) * shape_variation * 5.0;
+	) * shape_variation * 3.5;
 	vec2 field = world + warp;
 	float scale = max(1.0, puddle_scale);
 	vec2 cell = floor(field / scale);
