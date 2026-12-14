@@ -269,6 +269,27 @@ func _carve_maze_walls() -> void:
 	var count: int = 22 if dungeon_is_big else 16
 	var cell: float = 80.0
 	var carved := 0
+	if run_level == 1:
+		# Guaranteed showcase: a big hollow wall block shortly after the start.
+		var along0 := total * 0.20
+		var base0 := _path_point_at(along0)
+		var ahead0 := _path_point_at(minf(along0 + 80.0, total))
+		var t0 := ahead0 - base0
+		if t0.length() < 1.0:
+			t0 = Vector2.RIGHT
+		t0 = t0.normalized()
+		var n0 := t0.orthogonal()
+		var w0: float = dungeon_mask.half_width_at(base0)
+		var c0 := base0 + n0 * w0 * 0.40 * (-1.0 if small_mirror else 1.0)
+		for ix in 6:
+			for iy in 5:
+				var p := c0 + Vector2((float(ix) - 2.5) * cell, (float(iy) - 2.0) * cell)
+				if p.distance_to(spawn_origin) < 260.0:
+					continue
+				if p.distance_to(dungeon_final_point) < 300.0:
+					continue
+				map_data.erase_cell(map_data.world_to_cell(p))
+				carved += 1
 	for i in count:
 		var along := total * local_rng.randf_range(0.14, 0.86)
 		var base := _path_point_at(along)

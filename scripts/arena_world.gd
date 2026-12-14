@@ -179,8 +179,8 @@ func is_border_wall(tx: int, ty: int) -> bool:
 		var nearest: Vector2 = dungeon_mask.call("nearest_point", center)
 		var width: float = dungeon_mask.call("half_width_at", center)
 		if center.distance_to(nearest) <= width:
-			for dy in range(-2, 3):
-				for dx in range(-2, 3):
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
 					if cell_is_floor(tx + dx, ty + dy):
 						return true
 	return false
