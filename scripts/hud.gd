@@ -64,6 +64,8 @@ var boss_bar: ProgressBar
 var boss_name_label: Label
 var boss_hp_label: Label
 var boss_hp_template := "%d/%d"
+var boss_rage_bg: ColorRect
+var boss_rage_bar: ColorRect
 var dungeon_label: Label
 var run_info_panel: Panel
 var run_info_sub_label: Label
@@ -686,6 +688,20 @@ func build_ui() -> void:
 	boss_bar.visible = false
 	boss_bar.corner_radius = 3
 	add_child(boss_bar)
+	boss_rage_bg = ColorRect.new()
+	boss_rage_bg.position = Vector2(546, 34)
+	boss_rage_bg.size = Vector2(264, 4)
+	boss_rage_bg.color = Color(0.0, 0.0, 0.0, 0.45)
+	boss_rage_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_rage_bg.visible = false
+	add_child(boss_rage_bg)
+	boss_rage_bar = ColorRect.new()
+	boss_rage_bar.position = Vector2(546, 34)
+	boss_rage_bar.size = Vector2(0, 4)
+	boss_rage_bar.color = Color(1.0, 1.0, 1.0, 0.95)
+	boss_rage_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_rage_bar.visible = false
+	add_child(boss_rage_bar)
 	boss_hp_label = label("0/0", 12, Color("#14181B"))
 	boss_hp_label.name = "BossHp"
 	boss_hp_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.5))
@@ -1467,6 +1483,15 @@ func set_rune_skill(charges: int, max_charges: int, recharge: float) -> void:
 	if is_instance_valid(rune_skill_panel):
 		rune_skill_panel.modulate = Color.WHITE if charges > 0 else Color(0.72, 0.72, 0.72)
 
+func set_boss_rage(ratio: float) -> void:
+	if not is_instance_valid(boss_rage_bg) or not is_instance_valid(boss_rage_bar):
+		return
+	var shown := boss_bar.visible
+	boss_rage_bg.visible = shown
+	boss_rage_bar.visible = shown
+	boss_rage_bar.size.x = 264.0 * clampf(ratio, 0.0, 1.0)
+
+
 func show_boss(current: float, maximum: float) -> void:
 	boss_bar.visible = true
 	boss_bar.max_value = maximum
@@ -1499,6 +1524,10 @@ func _format_boss_hp(current: float, maximum: float) -> String:
 	return "%s%s/%s" % [prefix, cur, mx]
 
 func hide_boss() -> void:
+	if is_instance_valid(boss_rage_bg):
+		boss_rage_bg.visible = false
+	if is_instance_valid(boss_rage_bar):
+		boss_rage_bar.visible = false
 	boss_bar.visible = false
 	boss_name_label.visible = false
 	if is_instance_valid(boss_hp_label):

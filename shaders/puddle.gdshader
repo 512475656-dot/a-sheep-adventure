@@ -94,7 +94,7 @@ void fragment() {
 		} else {
 			// No erosion: water reaches the wall boundary and the wall layer
 			// drawn above hides the rest.
-			walk = smoothstep(0.35, 0.65, texture(walkable_mask, muv).a);
+			walk = smoothstep(0.05, 0.40, texture(walkable_mask, muv).a);
 		}
 	}
 

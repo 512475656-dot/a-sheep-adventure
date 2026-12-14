@@ -115,7 +115,7 @@ func setup(camera_node: Camera2D, mask_node: Node = null, puddle_parent: Node = 
 func _ready() -> void:
 	layer = 1
 	var view_size := get_viewport().get_visible_rect().size
-	walkable_image = Image.create(128, 72, false, Image.FORMAT_RGBA8)
+	walkable_image = Image.create(192, 108, false, Image.FORMAT_RGBA8)
 	walkable_image.fill(Color.WHITE)
 	walkable_texture = ImageTexture.create_from_image(walkable_image)
 

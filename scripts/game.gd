@@ -3779,6 +3779,7 @@ func update_hud()->void:
 	for e in enemies.get_children():
 		if e is EmberEnemy and e.boss and e.hp > 0.0:
 			hud.show_boss(e.hp, e.max_hp)
+			hud.set_boss_rage(e.boss_rage / 100.0)
 			if dungeon_mode:
 				if e == dungeon_final_boss:
 					hud.set_boss_name("大 BOSS" if dungeon_is_big else "守关 BOSS")
@@ -3792,6 +3793,7 @@ func update_hud()->void:
 		var rival := nearest_rival_for_bar()
 		if is_instance_valid(rival):
 			hud.show_boss(rival.hp, rival.max_hp)
+			hud.set_boss_rage(0.0)
 			hud.set_boss_name("游荡剑士 Lv.%d · 天赋%d" % [rival.enemy_level, rival.rival_talents.size()])
 			shown_boss = true
 	if not shown_boss:
