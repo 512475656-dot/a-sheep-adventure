@@ -36,6 +36,7 @@ const CHAPTER_TINTS := [
 ]
 
 const TILE := 80.0
+const WallLayerScript = preload("res://scripts/wall_layer.gd")
 
 var world_seed := 9137
 var map_data: Node
@@ -62,6 +63,10 @@ const WORLD_REDRAW_INTERVAL := 1.0 / 30.0
 
 func _ready() -> void:
 	build_cave_walls()
+	var wall_layer := WallLayerScript.new()
+	wall_layer.name = "WallLayer"
+	wall_layer.world = self
+	add_child(wall_layer)
 	queue_redraw()
 
 func _process(delta: float) -> void:
@@ -140,21 +145,13 @@ func _draw() -> void:
 				continue
 			var biome := biome_at_world(Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5))
 			draw_floor_tile(tx, ty, biome)
-	# Contact shadow where the boundary wall meets the walkable floor.
-	for ty in range(start_y, end_y + 1):
-		for tx in range(start_x, end_x + 1):
-			if cell_is_floor(tx, ty):
-				draw_wall_shadow(tx, ty)
-	# One tile thick wall ring hugging the painted (walkable) cells. Drawn after the
-	# props so ruins next to the border do not cut holes into the wall.
+	# Props stay on the floor; walls are drawn by WallLayer (above puddles).
 	for ty in range(start_y, end_y + 1):
 		for tx in range(start_x, end_x + 1):
 			if not cell_is_floor(tx, ty):
 				continue
 			var biome := biome_at_world(Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5))
 			draw_prop_tile(tx, ty, biome)
-	for cell in wall_cells.keys():
-		draw_wall_tile(cell.x, cell.y)
 
 func is_wall(tx: int, ty: int) -> bool:
 	return wall_cells.has(Vector2i(tx, ty))

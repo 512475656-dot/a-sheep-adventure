@@ -99,6 +99,7 @@ const EnemyScript = preload("res://scripts/enemy.gd")
 const ProjectileScript = preload("res://scripts/projectile.gd")
 const WorldScript = preload("res://scripts/arena_world.gd")
 const RainWeatherScene = preload("res://weather/rain_weather.tscn")
+const PlayerReflectionScript = preload("res://scripts/player_reflection.gd")
 const PostProcessScript = preload("res://scripts/post_process.gd")
 const HUDScript = preload("res://scripts/hud.gd")
 const MeleeSlashScript = preload("res://scripts/melee_slash.gd")
@@ -391,6 +392,10 @@ func _ready() -> void:
 	enemies.name="Enemies";projectiles.name="Projectiles";effects.name="Effects";pickups.name="Pickups";chests.name="Chests"
 	add_child(enemies);add_child(projectiles);add_child(effects);add_child(pickups);add_child(chests)
 	player=EmberPlayer.new();player.setup(self);player.global_position=dungeon_start_pos if dungeon_mode else spawn_origin;add_child(player)
+	var reflection := PlayerReflectionScript.new()
+	reflection.setup(self, player)
+	add_child(reflection)
+	move_child(reflection, player.get_index() - 1)
 	if competitive_mode:
 		_add_local_nameplate()
 	if dungeon_mode:
@@ -3022,14 +3027,14 @@ func _set_rain_weather(enabled: bool) -> void:
 		if not is_instance_valid(rain_weather):
 			rain_weather = RainWeatherScene.instantiate()
 			add_child(rain_weather)
-			rain_weather.setup(camera, dungeon_mask)
-		rain_weather.visible = true
+			rain_weather.setup(camera, dungeon_mask, world)
+		rain_weather.set_weather_visible(true)
 		for param in hud.weather_params.keys():
 			rain_weather.set_parameter(str(param), float(hud.weather_params[param]))
 		for param in hud.weather_colors.keys():
 			rain_weather.set_color_parameter(str(param), hud.weather_colors[param])
 	elif is_instance_valid(rain_weather):
-		rain_weather.visible = false
+		rain_weather.set_weather_visible(false)
 
 func _open_talent_book() -> void:
 	hud.show_talent_book(run_upgrades, run_qualities)

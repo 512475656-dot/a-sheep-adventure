@@ -514,14 +514,15 @@ func build_ui() -> void:
 	gear_button.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
 	add_child(gear_button)
 	settings_panel = Control.new()
-	settings_panel.position = Vector2(1208, 45)
-	settings_panel.size = Vector2(372, 850)
+	settings_panel.position = Vector2(1140, 16)
+	settings_panel.size = Vector2(450, 868)
 	settings_panel.visible = false
 	settings_panel.z_index = 90
 	add_child(settings_panel)
 	var settings_bg := Panel.new()
 	settings_bg.position = Vector2.ZERO
 	settings_bg.size = settings_panel.size
+	settings_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var settings_bg_style := StyleBoxFlat.new()
 	settings_bg_style.bg_color = Color(0.02, 0.05, 0.06, 0.94)
 	settings_bg_style.border_width_left = 2
@@ -598,29 +599,45 @@ func build_ui() -> void:
 	_add_weather_slider(settings_panel, 264, "角度", "rain_angle_degrees", -60.0, 60.0, 1.0)
 	_add_weather_slider(settings_panel, 294, "长度", "rain_length", 0.2, 1.8, 0.01)
 	_add_weather_slider(settings_panel, 324, "雨明度", "rain_brightness", 0.2, 3.0, 0.01)
+	_add_weather_slider(settings_panel, 354, "雨速", "rain_speed", 0.2, 3.0, 0.01)
 	var puddle_title := label("积水", 14, Color("#ffd478"))
-	puddle_title.position = Vector2(16, 356)
+	puddle_title.position = Vector2(16, 386)
 	settings_panel.add_child(puddle_title)
-	_add_weather_slider(settings_panel, 378, "大小", "puddle_scale", 30.0, 220.0, 1.0)
-	_add_weather_slider(settings_panel, 408, "反射", "reflection_strength", 0.0, 2.0, 0.01)
-	_add_weather_slider(settings_panel, 438, "形状变幻", "shape_variation", 0.0, 1.5, 0.01)
-	_add_weather_slider(settings_panel, 468, "大小随机", "size_random", 0.0, 1.5, 0.01)
-	_add_weather_slider(settings_panel, 498, "水明度", "puddle_brightness", 0.2, 2.0, 0.01)
-	_add_weather_slider(settings_panel, 528, "水波", "ripple_strength", 0.0, 2.0, 0.01)
+	_add_weather_slider(settings_panel, 408, "大小", "puddle_scale", 30.0, 500.0, 1.0)
+	_add_weather_slider(settings_panel, 438, "反射", "reflection_strength", 0.0, 2.0, 0.01)
+	_add_weather_slider(settings_panel, 468, "形状变幻", "shape_variation", 0.0, 5.0, 0.01)
+	_add_weather_slider(settings_panel, 498, "大小随机", "size_random", 0.0, 5.0, 0.01)
+	_add_weather_slider(settings_panel, 528, "水明度", "puddle_brightness", 0.2, 2.0, 0.01)
 	_add_weather_slider(settings_panel, 558, "水波大小", "ripple_size", 0.25, 2.5, 0.01)
+	_add_weather_slider(settings_panel, 588, "雨滴涟漪", "ripple_count", 0.0, 12.0, 1.0)
+	_add_weather_slider(settings_panel, 618, "深度渐变", "depth_strength", 0.0, 1.0, 0.01)
 	var color_title := label("颜色", 14, Color("#ffd478"))
-	color_title.position = Vector2(16, 588)
+	color_title.position = Vector2(16, 648)
 	settings_panel.add_child(color_title)
-	_add_color_picker(settings_panel, 610, "雨色", "rain_color")
-	_add_color_picker(settings_panel, 638, "水色", "water_color")
-	_add_color_picker(settings_panel, 666, "边缘色", "rim_color")
+	_add_color_picker(settings_panel, 670, "雨色", "rain_color")
+	_add_color_picker(settings_panel, 698, "水色", "water_color")
+	_add_color_picker(settings_panel, 726, "边缘色", "rim_color")
 	var post_title := label("场景调色", 14, Color("#ffd478"))
-	post_title.position = Vector2(16, 694)
+	post_title.position = Vector2(16, 754)
 	settings_panel.add_child(post_title)
-	_add_post_slider(settings_panel, 716, "亮度", "brightness", 0.5, 1.8, 0.01)
-	_add_post_slider(settings_panel, 744, "对比", "contrast", 0.5, 1.8, 0.01)
-	_add_post_slider(settings_panel, 772, "饱和", "saturation", 0.0, 1.8, 0.01)
-	_add_post_slider(settings_panel, 800, "色相", "hue_shift", -180.0, 180.0, 1.0)
+	_add_post_slider(settings_panel, 776, "亮度", "brightness", 0.5, 1.8, 0.01)
+	_add_post_slider(settings_panel, 804, "对比", "contrast", 0.5, 1.8, 0.01)
+	_add_post_slider(settings_panel, 832, "饱和", "saturation", 0.0, 1.8, 0.01)
+	_add_post_slider(settings_panel, 860, "色相", "hue_shift", -180.0, 180.0, 1.0)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2.ZERO
+	scroll.size = settings_panel.size
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	settings_panel.add_child(scroll)
+	var content := Control.new()
+	content.custom_minimum_size = Vector2(430, 960)
+	content.size = Vector2(430, 960)
+	scroll.add_child(content)
+	for child in settings_panel.get_children():
+		if child == settings_bg or child == scroll:
+			continue
+		settings_panel.remove_child(child)
+		content.add_child(child)
 	bag_root = Control.new()
 	bag_root.position = Vector2(1150, 12)
 	bag_root.size = Vector2(424, 40)
@@ -1093,10 +1110,11 @@ func _add_weather_slider(parent: Control, y: float, text: String, param: String,
 	var name_label := label(text, 12, Color("#dbe8e2"))
 	name_label.position = Vector2(16, y + 1)
 	name_label.size = Vector2(96, 22)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(name_label)
 	var slider := HSlider.new()
 	slider.position = Vector2(112, y - 2)
-	slider.size = Vector2(188, 26)
+	slider.size = Vector2(250, 26)
 	slider.min_value = min_value
 	slider.max_value = max_value
 	slider.step = step
@@ -1104,7 +1122,7 @@ func _add_weather_slider(parent: Control, y: float, text: String, param: String,
 	slider.focus_mode = Control.FOCUS_NONE
 	parent.add_child(slider)
 	var value_label := label("%.2f" % slider.value, 10, Color("#9fe8ff"))
-	value_label.position = Vector2(306, y + 2)
+	value_label.position = Vector2(368, y + 2)
 	value_label.size = Vector2(54, 20)
 	parent.add_child(value_label)
 	slider.value_changed.connect(func(value: float):
@@ -1119,10 +1137,11 @@ func _add_color_picker(parent: Control, y: float, text: String, param: String) -
 	var name_label := label(text, 12, Color("#dbe8e2"))
 	name_label.position = Vector2(16, y + 2)
 	name_label.size = Vector2(96, 22)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(name_label)
 	var picker := ColorPickerButton.new()
 	picker.position = Vector2(112, y)
-	picker.size = Vector2(188, 26)
+	picker.size = Vector2(250, 26)
 	picker.color = weather_colors.get(param, Color.WHITE)
 	picker.focus_mode = Control.FOCUS_NONE
 	picker.color_changed.connect(func(color: Color):
@@ -1136,10 +1155,11 @@ func _add_post_slider(parent: Control, y: float, text: String, param: String, mi
 	var name_label := label(text, 12, Color("#dbe8e2"))
 	name_label.position = Vector2(16, y + 1)
 	name_label.size = Vector2(96, 22)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(name_label)
 	var slider := HSlider.new()
 	slider.position = Vector2(112, y - 2)
-	slider.size = Vector2(188, 26)
+	slider.size = Vector2(250, 26)
 	slider.min_value = min_value
 	slider.max_value = max_value
 	slider.step = step
@@ -1147,7 +1167,7 @@ func _add_post_slider(parent: Control, y: float, text: String, param: String, mi
 	slider.focus_mode = Control.FOCUS_NONE
 	parent.add_child(slider)
 	var value_label := label("%.2f" % slider.value, 10, Color("#9fe8ff"))
-	value_label.position = Vector2(306, y + 2)
+	value_label.position = Vector2(368, y + 2)
 	value_label.size = Vector2(54, 20)
 	parent.add_child(value_label)
 	slider.value_changed.connect(func(value: float):
@@ -2229,7 +2249,3 @@ class ScabbardIcon extends Control:
 
 class RuneDiamondIconUnused extends Control:
 	pass
-
-
-
-
