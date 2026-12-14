@@ -41,6 +41,7 @@ const ObjectLayerScript = preload("res://scripts/object_layer.gd")
 
 var world_seed := 9137
 var map_data: Node
+var dungeon_mask: Node
 var region_pixels := 48000.0
 var spawn_tile := Vector2i(600, 600)
 var chapter := 1
@@ -171,6 +172,13 @@ func is_border_wall(tx: int, ty: int) -> bool:
 				continue
 			if cell_is_floor(tx + dx, ty + dy):
 				return true
+	# Solid wall blocks inside the corridor (erased floor): draw them fully.
+	if is_instance_valid(dungeon_mask):
+		var center := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
+		var nearest: Vector2 = dungeon_mask.call("nearest_point", center)
+		var width: float = dungeon_mask.call("half_width_at", center)
+		if center.distance_to(nearest) <= width:
+			return true
 	return false
 
 # The dungeon border is built as its own warm grey cave masonry instead of the
@@ -302,13 +310,8 @@ func draw_floor_tile(tx: int, ty: int, biome: int) -> void:
 					)
 				var floor_tint := base_tint if h % 3 != 0 else base_tint.darkened(0.10)
 				draw_texture_rect(texture, rect, false, floor_tint)
-				if tx % 5 == 0 or ty % 5 == 0:
-					draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE + TILE, ty * TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
-					draw_line(Vector2(tx * TILE, ty * TILE), Vector2(tx * TILE, ty * TILE + TILE), Color(0.12, 0.07, 0.05, 0.25), 2.0)
 				if h % 4 == 0:
 					draw_rect(Rect2(tx * TILE + float(h % 56), ty * TILE + float((h >> 6) % 56), 7, 7), Color(0.26, 0.16, 0.10, 0.28))
-				if h % 13 == 0:
-					draw_line(Vector2(tx * TILE + 18, ty * TILE + 20), Vector2(tx * TILE + 52, ty * TILE + 60), Color(0.16, 0.09, 0.06, 0.45), 2.0)
 		_:
 			var h := hash2(tx, ty, 3)
 			var texture := FORGE_FLOOR if (tx * 3 + ty) % 11 != 0 else FORGE_FLOOR_ALT
