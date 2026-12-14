@@ -86,8 +86,8 @@ var enemy_lod_timer := 0.0
 @export var distance_power_per_100m := 0.35
 const DUNGEON_CELL := 48.0
 const LEVELS_PER_CYCLE := 6
-const SMALL_LEVEL_METERS := Vector2(50.0, 50.0)
-const BIG_LEVEL_METERS := Vector2(50.0, 36.0)
+const SMALL_LEVEL_METERS := Vector2(66.0, 58.0)
+const BIG_LEVEL_METERS := Vector2(74.0, 42.0)
 var spawn_origin := Vector2.ZERO
 var next_boss_ring := 1
 var world: ArenaWorld
@@ -222,9 +222,12 @@ func _build_dungeon_level() -> void:
 	var top := spawn_origin.y - height * 0.5 + margin
 	if dungeon_is_big:
 		var room_y := (top + bottom) * 0.5
+		var wobble := height * 0.16
 		dungeon_path = PackedVector2Array([
-			Vector2(left, room_y),
-			Vector2(right, room_y)
+			Vector2(left, room_y + wobble),
+			Vector2(left + (right - left) * 0.30, room_y - wobble),
+			Vector2(left + (right - left) * 0.62, room_y + wobble * 0.8),
+			Vector2(right, room_y - wobble * 0.5)
 		])
 		dungeon_final_point = dungeon_path[1]
 		dungeon_mini_points.clear()
@@ -258,6 +261,52 @@ func _build_dungeon_level() -> void:
 	dungeon_mini_points.clear()
 	dungeon_corridor_half_width = rng.randf_range(7.2, 9.2) * pixels_per_meter
 	return
+
+func _carve_maze_walls() -> void:
+	var local_rng := RandomNumberGenerator.new()
+	local_rng.seed = 5300 + run_level * 173 + run_tier * 91
+	var total := _path_length()
+	var count: int = 72 if dungeon_is_big else 52
+	var cell: float = 80.0
+	var carved := 0
+	for i in count:
+		var along := total * local_rng.randf_range(0.12, 0.88)
+		var base := _path_point_at(along)
+		var ahead := _path_point_at(minf(along + 80.0, total))
+		var tangent := ahead - base
+		if tangent.length() < 1.0:
+			tangent = Vector2.RIGHT
+		tangent = tangent.normalized()
+		var normal := tangent.orthogonal()
+		var side := 1.0 if local_rng.randf() < 0.5 else -1.0
+		var width: float = dungeon_mask.half_width_at(base)
+		var lateral: float = width * local_rng.randf_range(0.34, 0.62) * side
+		var center := base + normal * lateral
+		var direction := tangent if local_rng.randf() < 0.55 else normal
+		var length_cells := local_rng.randi_range(3, 6)
+		for k in length_cells:
+			var p := center + direction * (float(k) * cell)
+			# Keep the central lane and key landmarks clear.
+			if p.distance_to(base) < cell * 0.9:
+				continue
+			var near: Vector2 = dungeon_mask.nearest_point(p)
+			if p.distance_to(near) < width * 0.42:
+				continue
+			if p.distance_to(spawn_origin) < 260.0:
+				continue
+			if p.distance_to(dungeon_final_point) < 300.0:
+				continue
+			var near_arena := false
+			for arena in dungeon_arenas:
+				if p.distance_to(arena["pos"]) < float(arena["radius"]) + 60.0:
+					near_arena = true
+					break
+			if near_arena:
+				continue
+			map_data.erase_cell(map_data.world_to_cell(p))
+			carved += 1
+	print("MAZE_WALLS carved=", carved)
+
 func _build_boss_arenas() -> void:
 	dungeon_arenas.clear()
 	for p in dungeon_mini_points:
@@ -424,6 +473,7 @@ func _ready() -> void:
 			map_data.fill_rect(dungeon_mask.square_rect)
 		else:
 			map_data.fill_from_mask(dungeon_mask)
+			_carve_maze_walls()
 		world.map_data = map_data
 		dungeon_mask.map_data = map_data
 		map_painter = MapPainterScript.new()
