@@ -263,35 +263,18 @@ func _build_dungeon_level() -> void:
 	return
 
 func _carve_maze_walls() -> void:
-	var local_rng := RandomNumberGenerator.new()
-	local_rng.seed = 5300 + run_level * 173 + run_tier * 91
+	# Regular pattern: wall islands snapped to the tile grid that straddle part
+	# of the corridor, leaving a detour lane on one side. Alternating sides along
+	# the path gives a clean zig-zag maze instead of random clutter.
+	var cell := 80.0
 	var total := _path_length()
-	var count: int = 22 if dungeon_is_big else 16
-	var cell: float = 80.0
 	var carved := 0
-	if run_level == 1:
-		# Guaranteed showcase: a big hollow wall block shortly after the start.
-		var along0 := total * 0.20
-		var base0 := _path_point_at(along0)
-		var ahead0 := _path_point_at(minf(along0 + 80.0, total))
-		var t0 := ahead0 - base0
-		if t0.length() < 1.0:
-			t0 = Vector2.RIGHT
-		t0 = t0.normalized()
-		var n0 := t0.orthogonal()
-		var w0: float = dungeon_mask.half_width_at(base0)
-		var c0 := base0 + n0 * w0 * 0.40 * (-1.0 if small_mirror else 1.0)
-		for ix in 6:
-			for iy in 5:
-				var p := c0 + Vector2((float(ix) - 2.5) * cell, (float(iy) - 2.0) * cell)
-				if p.distance_to(spawn_origin) < 260.0:
-					continue
-				if p.distance_to(dungeon_final_point) < 300.0:
-					continue
-				map_data.erase_cell(map_data.world_to_cell(p))
-				carved += 1
-	for i in count:
-		var along := total * local_rng.randf_range(0.14, 0.86)
+	var patterns := [Vector2i(5, 4), Vector2i(4, 5), Vector2i(6, 4), Vector2i(4, 4)]
+	var step := cell * 5.0
+	var along := cell * 4.0
+	var side := 1.0 if (run_level % 2 == 1) else -1.0
+	var idx := 0
+	while along < total - cell * 4.0:
 		var base := _path_point_at(along)
 		var ahead := _path_point_at(minf(along + 80.0, total))
 		var tangent := ahead - base
@@ -299,45 +282,33 @@ func _carve_maze_walls() -> void:
 			tangent = Vector2.RIGHT
 		tangent = tangent.normalized()
 		var normal := tangent.orthogonal()
-		var side := 1.0 if local_rng.randf() < 0.5 else -1.0
 		var width: float = dungeon_mask.half_width_at(base)
-		var lateral: float = width * local_rng.randf_range(0.42, 0.62) * side
-		var center := base + normal * lateral
-		var cells_x := 2
-		var cells_y := 2
-		var roll := local_rng.randf()
-		if roll < 0.35:
-			# Big hollow block: thick wall shell with a black core inside.
-			cells_x = local_rng.randi_range(5, 8)
-			cells_y = local_rng.randi_range(4, 7)
-		elif roll < 0.65:
-			cells_x = local_rng.randi_range(3, 6)
-			cells_y = 2
-		elif roll < 0.85:
-			cells_x = 2
-			cells_y = local_rng.randi_range(3, 6)
-		for ix in cells_x:
-			for iy in cells_y:
-				var p := center + Vector2(
-					(float(ix) - float(cells_x - 1) * 0.5) * cell,
-					(float(iy) - float(cells_y - 1) * 0.5) * cell
-				)
-				var near: Vector2 = dungeon_mask.nearest_point(p)
-				if p.distance_to(near) < width * 0.50:
-					continue
-				if p.distance_to(spawn_origin) < 300.0:
-					continue
-				if p.distance_to(dungeon_final_point) < 340.0:
-					continue
-				var near_arena := false
-				for arena in dungeon_arenas:
-					if p.distance_to(arena["pos"]) < float(arena["radius"]) + 80.0:
-						near_arena = true
-						break
-				if near_arena:
-					continue
-				map_data.erase_cell(map_data.world_to_cell(p))
-				carved += 1
+		var size: Vector2i = patterns[idx % patterns.size()]
+		var lateral := width * 0.40 * side
+		var center := base + normal * lateral + tangent * (cell * 0.5 * float(idx % 2))
+		var origin_cell := Vector2i(
+			roundi((center.x - (float(size.x) - 1.0) * 0.5 * cell) / cell),
+			roundi((center.y - (float(size.y) - 1.0) * 0.5 * cell) / cell)
+		)
+		var near_arena := false
+		for arena in dungeon_arenas:
+			if center.distance_to(arena["pos"]) < float(arena["radius"]) * 0.9:
+				near_arena = true
+				break
+		if not near_arena and center.distance_to(spawn_origin) > 300.0 and center.distance_to(dungeon_final_point) > 340.0:
+			for ix in size.x:
+				for iy in size.y:
+					var wpos := Vector2((origin_cell.x + ix) * cell + cell * 0.5, (origin_cell.y + iy) * cell + cell * 0.5)
+					var near: Vector2 = dungeon_mask.nearest_point(wpos)
+					if wpos.distance_to(near) < width * 0.18:
+						continue
+					if not map_data.has_cell_at(wpos):
+						continue
+					map_data.erase_cell(map_data.world_to_cell(wpos))
+					carved += 1
+		along += step
+		side = -side
+		idx += 1
 	print("MAZE_WALLS carved=", carved)
 
 
