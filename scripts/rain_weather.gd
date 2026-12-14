@@ -83,11 +83,11 @@ var mask_world_size := Vector2(1600.0, 900.0)
 	set(value):
 		depth_strength = value
 		_apply_shader_params()
-@export var water_color := Color(0.02, 0.10, 0.14, 1.0):
+@export var water_color := Color(0.22, 0.60, 0.66, 1.0):
 	set(value):
 		water_color = value
 		_apply_shader_params()
-@export var rim_color := Color(0.30, 0.62, 0.72, 1.0):
+@export var rim_color := Color(0.55, 0.86, 0.90, 1.0):
 	set(value):
 		rim_color = value
 		_apply_shader_params()

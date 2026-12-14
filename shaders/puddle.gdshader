@@ -3,8 +3,8 @@ render_mode unshaded;
 
 uniform vec2 camera_pos = vec2(0.0, 0.0);
 uniform vec2 view_size = vec2(1600.0, 900.0);
-uniform vec4 water_color : source_color = vec4(0.02, 0.10, 0.14, 1.0);
-uniform vec4 rim_color : source_color = vec4(0.30, 0.58, 0.68, 1.0);
+uniform vec4 water_color : source_color = vec4(0.22, 0.60, 0.66, 1.0);
+uniform vec4 rim_color : source_color = vec4(0.55, 0.86, 0.90, 1.0);
 uniform float puddle_scale = 110.0;
 uniform float wetness : hint_range(0.0, 1.0) = 0.70;
 uniform float shape_variation : hint_range(0.0, 5.0) = 0.30;

@@ -3091,10 +3091,34 @@ func _set_rain_weather(enabled: bool) -> void:
 			rain_weather.setup(camera, dungeon_mask, world)
 			add_child(rain_weather)
 		rain_weather.set_weather_visible(true)
-		for param in hud.weather_params.keys():
-			rain_weather.set_parameter(str(param), float(hud.weather_params[param]))
-		for param in hud.weather_colors.keys():
-			rain_weather.set_color_parameter(str(param), hud.weather_colors[param])
+		# TEMP: every rainy scene uses the built-in defaults (no saved tuning).
+		var defaults := {
+			"rain_thickness": 0.075, "rain_density": 0.8, "rain_angle_degrees": 18.0,
+			"rain_brightness": 1.0, "rain_length": 0.75, "rain_speed": 1.0,
+			"puddle_scale": 110.0, "reflection_strength": 1.0, "shape_variation": 0.30,
+			"size_random": 0.55, "puddle_brightness": 1.0, "ripple_size": 1.0,
+			"ripple_count": 8.0, "depth_strength": 0.7
+		}
+		var default_colors := {
+			"rain_color": Color(0.65, 0.82, 0.95, 0.80),
+			"water_color": Color(0.22, 0.60, 0.66, 1.0),
+			"rim_color": Color(0.55, 0.86, 0.90, 1.0)
+		}
+		for param in defaults.keys():
+			rain_weather.set_parameter(str(param), float(defaults[param]))
+			if hud.weather_params.has(param):
+				hud.weather_params[param] = float(defaults[param])
+			if hud.weather_sliders.has(param):
+				var slider = hud.weather_sliders[param]
+				slider.set_value_no_signal(float(defaults[param]))
+				if hud.weather_value_labels.has(param):
+					hud.weather_value_labels[param].text = "%.2f" % float(defaults[param])
+		for param in default_colors.keys():
+			rain_weather.set_color_parameter(str(param), default_colors[param])
+			if hud.weather_colors.has(param):
+				hud.weather_colors[param] = default_colors[param]
+			if hud.weather_color_pickers.has(param):
+				hud.weather_color_pickers[param].color = default_colors[param]
 	elif is_instance_valid(rain_weather):
 		rain_weather.set_weather_visible(false)
 

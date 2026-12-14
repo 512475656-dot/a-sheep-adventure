@@ -111,20 +111,28 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(game) and game.dungeon_mode and is_instance_valid(game.dungeon_mask):
 		if game.dungeon_mask.is_blocked_at(global_position, 6.0):
 			global_position = game.dungeon_mask.constrain_position(global_position, 6.0)
-			# Steer along the A* route instead of the corridor spine.
-			var escape_point := target.global_position if is_instance_valid(target) else origin_pos
-			if route_index < route_points.size():
-				escape_point = route_points[route_index]
-			elif is_instance_valid(target):
-				var fresh: PackedVector2Array = game.dungeon_mask.find_route(global_position, target.global_position)
-				if fresh.size() > 0:
-					route_points = fresh
-					route_index = 0
-					escape_point = route_points[0]
-			var escape_dir := escape_point - global_position
-			if escape_dir.length() > 0.5:
-				direction = escape_dir.normalized()
-				route_timer = minf(route_timer, 0.05)
+			# Hit a wall: turn around toward the most open direction instead of
+			# grinding the wall. Prefer reversing the current travel direction.
+			var best_dir := -direction
+			var best_score := -INF
+			for k in 12:
+				var probe_dir := Vector2.RIGHT.rotated(TAU * float(k) / 12.0)
+				var free_len := 0.0
+				for step_index in range(1, 5):
+					var probe_pos := global_position + probe_dir * (30.0 * float(step_index))
+					if game.dungeon_mask.is_blocked_at(probe_pos, 6.0):
+						break
+					free_len += 30.0
+				if free_len <= 0.0:
+					continue
+				var score := free_len + probe_dir.dot(-direction) * 40.0
+				if score > best_score:
+					best_score = score
+					best_dir = probe_dir
+			direction = best_dir.normalized()
+			route_points = PackedVector2Array()
+			route_index = 0
+			route_timer = 0.05
 	rotation = direction.angle() + weapon_rotation_offset
 	trail.append(global_position)
 	if trail.size() > 16:
