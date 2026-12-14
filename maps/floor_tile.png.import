@@ -2,22 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://buw21h6ghk70v"
-path="res://.godot/imported/hero.png-0ce8d39adf0af82338da19dd4c36b3c1.ctex"
+uid="uid://2ittxx230pua"
+path="res://.godot/imported/floor_tile.png-ee56ed69ecbcd394f7d10ab5fb75ee01.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/player/hero.png"
-dest_files=["res://.godot/imported/hero.png-0ce8d39adf0af82338da19dd4c36b3c1.ctex"]
+source_file="res://maps/floor_tile.png"
+dest_files=["res://.godot/imported/floor_tile.png-ee56ed69ecbcd394f7d10ab5fb75ee01.ctex"]
 
 [params]
 
 compress/mode=0
 compress/high_quality=false
-compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -26,8 +25,6 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=false
 mipmaps/limit=-1
-mipmaps/preserve_alpha_test_coverage=false
-mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

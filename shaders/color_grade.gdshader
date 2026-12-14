@@ -6,6 +6,7 @@ uniform float brightness : hint_range(0.2, 2.0) = 1.0;
 uniform float contrast : hint_range(0.2, 2.0) = 1.0;
 uniform float saturation : hint_range(0.0, 2.0) = 1.0;
 uniform float hue_shift : hint_range(-180.0, 180.0) = 0.0;
+uniform float vignette : hint_range(0.0, 1.0) = 0.0;
 
 vec3 rgb_to_hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -30,5 +31,9 @@ void fragment() {
 	hsv.x = fract(hsv.x + hue_shift / 360.0);
 	hsv.y = clamp(hsv.y * saturation, 0.0, 1.0);
 	color = hsv_to_rgb(hsv);
+	vec2 vignette_uv = SCREEN_UV * 2.0 - 1.0;
+	float vignette_dist = dot(vignette_uv, vignette_uv);
+	float vignette_alpha = smoothstep(0.28, 1.65, vignette_dist) * vignette;
+	color *= 1.0 - vignette_alpha * 0.88;
 	COLOR = vec4(clamp(color, 0.0, 1.0), source.a);
 }

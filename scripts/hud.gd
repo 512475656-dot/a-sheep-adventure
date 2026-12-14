@@ -15,6 +15,8 @@ signal post_process_changed(param: String, value: float)
 signal boss_rage_changed(value: float)
 signal weather_save_requested
 signal weather_apply_scheme_requested
+signal weather_scheme_selected(index: int)
+signal weather_scheme_delete_requested(index: int)
 
 const WOOD_THEME = preload("res://assets/ui/modern_theme.tres")
 const UiKit = preload("res://scripts/ui_kit.gd")
@@ -66,6 +68,7 @@ var boss_bar: ProgressBar
 var boss_name_label: Label
 var boss_hp_label: Label
 var boss_hp_template := "%d/%d"
+var boss_rage_root: Control
 var boss_rage_bg: ColorRect
 var boss_rage_bar: ColorRect
 var dungeon_label: Label
@@ -111,11 +114,17 @@ var post_params: Dictionary = {
 	"contrast": 1.0,
 	"saturation": 1.0,
 	"hue_shift": 0.0,
+	"vignette": 0.0,
 }
 var weather_toggle: CheckButton
 var weather_sliders: Dictionary = {}
 var weather_value_labels: Dictionary = {}
 var weather_color_pickers: Dictionary = {}
+var scheme_panel: Panel
+var scheme_list: VBoxContainer
+var scheme_delete_button: Button
+var scheme_active_index := -1
+var scheme_has_items := false
 var post_sliders: Dictionary = {}
 var post_value_labels: Dictionary = {}
 var fps_label: Label
@@ -518,7 +527,11 @@ func build_ui() -> void:
 	gear_button.z_index = 90
 	gear_button.tooltip_text = "设置（F1）"
 	gear_button.visible = false
-	gear_button.pressed.connect(func(): settings_panel.visible = not settings_panel.visible)
+	gear_button.pressed.connect(func():
+		settings_panel.visible = not settings_panel.visible
+		if is_instance_valid(scheme_panel):
+			scheme_panel.visible = settings_panel.visible and scheme_has_items
+	)
 	add_child(gear_button)
 	settings_panel = Control.new()
 	settings_panel.position = Vector2(1140, 16)
@@ -641,32 +654,7 @@ func build_ui() -> void:
 	_add_post_slider(settings_panel, 804, "对比", "contrast", 0.5, 1.8, 0.01)
 	_add_post_slider(settings_panel, 832, "饱和", "saturation", 0.0, 1.8, 0.01)
 	_add_post_slider(settings_panel, 860, "色相", "hue_shift", -180.0, 180.0, 1.0)
-	var boss_dbg_title := label("BOSS", 14, Color("#ffd478"))
-	boss_dbg_title.position = Vector2(16, 894)
-	settings_panel.add_child(boss_dbg_title)
-	var rage_label := label("BOSS怒气", 12, Color("#dbe8e2"))
-	rage_label.position = Vector2(16, 923)
-	rage_label.size = Vector2(96, 22)
-	rage_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	settings_panel.add_child(rage_label)
-	var rage_slider := HSlider.new()
-	rage_slider.position = Vector2(112, 918)
-	rage_slider.size = Vector2(250, 26)
-	rage_slider.min_value = 0.0
-	rage_slider.max_value = 100.0
-	rage_slider.step = 1.0
-	rage_slider.value = 0.0
-	rage_slider.focus_mode = Control.FOCUS_NONE
-	settings_panel.add_child(rage_slider)
-	var rage_value := label("0", 10, Color("#9fe8ff"))
-	rage_value.position = Vector2(368, 922)
-	rage_value.size = Vector2(60, 20)
-	rage_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	settings_panel.add_child(rage_value)
-	rage_slider.value_changed.connect(func(v: float):
-		rage_value.text = "%d" % int(v)
-		boss_rage_changed.emit(v)
-	)
+	_add_post_slider(settings_panel, 888, "暗角", "vignette", 0.0, 1.0, 0.01)
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2.ZERO
 	scroll.size = settings_panel.size
@@ -681,6 +669,56 @@ func build_ui() -> void:
 			continue
 		settings_panel.remove_child(child)
 		content.add_child(child)
+	scheme_panel = Panel.new()
+	scheme_panel.position = Vector2(936, 16)
+	scheme_panel.size = Vector2(192, 868)
+	scheme_panel.visible = false
+	scheme_panel.z_index = 91
+	var scheme_style := StyleBoxFlat.new()
+	scheme_style.bg_color = Color(0.02, 0.045, 0.055, 0.96)
+	scheme_style.border_width_left = 1
+	scheme_style.border_width_top = 1
+	scheme_style.border_width_right = 1
+	scheme_style.border_width_bottom = 1
+	scheme_style.border_color = Color(0.45, 0.85, 0.95, 0.5)
+	scheme_style.corner_radius_top_left = 8
+	scheme_style.corner_radius_top_right = 8
+	scheme_style.corner_radius_bottom_left = 8
+	scheme_style.corner_radius_bottom_right = 8
+	scheme_panel.add_theme_stylebox_override("panel", scheme_style)
+	add_child(scheme_panel)
+	var scheme_title := label("自定义方案", 15, Color("#bff4ff"))
+	scheme_title.position = Vector2(12, 10)
+	scheme_title.size = Vector2(168, 24)
+	scheme_panel.add_child(scheme_title)
+	var scheme_hint := label("点击切换已保存方案", 11, Color("#8fa9aa"))
+	scheme_hint.position = Vector2(12, 32)
+	scheme_hint.size = Vector2(168, 18)
+	scheme_panel.add_child(scheme_hint)
+	scheme_list = VBoxContainer.new()
+	scheme_list.position = Vector2(8, 58)
+	scheme_list.size = Vector2(176, 732)
+	scheme_list.add_theme_constant_override("separation", 6)
+	scheme_panel.add_child(scheme_list)
+	scheme_delete_button = Button.new()
+	scheme_delete_button.text = "删除选中方案"
+	scheme_delete_button.position = Vector2(8, 806)
+	scheme_delete_button.size = Vector2(176, 40)
+	scheme_delete_button.theme = WOOD_THEME
+	scheme_delete_button.add_theme_font_override("font", ui_font)
+	scheme_delete_button.add_theme_font_size_override("font_size", 13)
+	scheme_delete_button.focus_mode = Control.FOCUS_NONE
+	scheme_delete_button.disabled = true
+	scheme_delete_button.pressed.connect(func():
+		if scheme_active_index >= 0:
+			weather_scheme_delete_requested.emit(scheme_active_index)
+	)
+	scheme_panel.add_child(scheme_delete_button)
+	if is_instance_valid(settings_panel):
+		settings_panel.visibility_changed.connect(func():
+			if is_instance_valid(scheme_panel):
+				scheme_panel.visible = scheme_has_items and settings_panel.visible
+		)
 	bag_root = Control.new()
 	bag_root.position = Vector2(1150, 12)
 	bag_root.size = Vector2(424, 40)
@@ -729,20 +767,26 @@ func build_ui() -> void:
 	boss_bar.visible = false
 	boss_bar.corner_radius = 3
 	add_child(boss_bar)
+	boss_rage_root = Control.new()
+	boss_rage_root.name = "BossRage"
+	boss_rage_root.position = Vector2(546, 34)
+	boss_rage_root.size = Vector2(264, 4)
+	boss_rage_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(boss_rage_root)
 	boss_rage_bg = ColorRect.new()
-	boss_rage_bg.position = Vector2(546, 34)
+	boss_rage_bg.position = Vector2.ZERO
 	boss_rage_bg.size = Vector2(264, 4)
 	boss_rage_bg.color = Color(0.0, 0.0, 0.0, 0.45)
 	boss_rage_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_rage_bg.visible = false
-	add_child(boss_rage_bg)
+	boss_rage_root.add_child(boss_rage_bg)
 	boss_rage_bar = ColorRect.new()
-	boss_rage_bar.position = Vector2(546, 34)
+	boss_rage_bar.position = Vector2.ZERO
 	boss_rage_bar.size = Vector2(0, 4)
 	boss_rage_bar.color = Color(1.0, 1.0, 1.0, 0.95)
 	boss_rage_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_rage_bar.visible = false
-	add_child(boss_rage_bar)
+	boss_rage_root.add_child(boss_rage_bar)
 	boss_hp_label = label("0/0", 12, Color("#14181B"))
 	boss_hp_label.name = "BossHp"
 	boss_hp_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.5))
@@ -802,6 +846,7 @@ func build_ui() -> void:
 		["BossBar", boss_bar],
 		["BossName", boss_name_label],
 		["BossHp", boss_hp_label],
+		["BossRage", boss_rage_root],
 		["Currency", bag_root],
 		["Controls", controls_panel],
 		["Interact", interact_panel],
@@ -866,6 +911,9 @@ func _layout_hud() -> void:
 	if is_instance_valid(boss_name_label):
 		boss_name_label.position = Vector2(boss_x, top + 18.0)
 		boss_name_label.size = Vector2(boss_w, 18.0)
+	if is_instance_valid(boss_rage_root):
+		boss_rage_root.position = Vector2(boss_x, top + 34.0)
+		boss_rage_root.size = Vector2(boss_w, 4.0)
 	if is_instance_valid(bag_root):
 		bag_root.position = Vector2(vp.x - 26.0 - bag_root.size.x, top + 6.0)
 	if is_instance_valid(interact_panel):
@@ -1524,13 +1572,47 @@ func set_rune_skill(charges: int, max_charges: int, recharge: float) -> void:
 	if is_instance_valid(rune_skill_panel):
 		rune_skill_panel.modulate = Color.WHITE if charges > 0 else Color(0.72, 0.72, 0.72)
 
+func set_weather_schemes(schemes: Array, active_index := -1) -> void:
+	if not is_instance_valid(scheme_panel) or not is_instance_valid(scheme_list):
+		return
+	for child in scheme_list.get_children():
+		child.queue_free()
+	for i in schemes.size():
+		var entry = schemes[i]
+		var title := "方案%d" % (i + 1)
+		if entry is Dictionary and entry.has("name"):
+			title = str(entry["name"])
+		var btn := Button.new()
+		btn.text = title
+		btn.custom_minimum_size = Vector2(176, 34)
+		btn.theme = WOOD_THEME
+		btn.add_theme_font_override("font", ui_font)
+		btn.add_theme_font_size_override("font_size", 13)
+		btn.focus_mode = Control.FOCUS_NONE
+		if i == active_index:
+			btn.modulate = Color(1.0, 0.86, 0.52, 1.0)
+		btn.pressed.connect(func(): weather_scheme_selected.emit(i))
+		scheme_list.add_child(btn)
+	scheme_has_items = not schemes.is_empty()
+	if active_index >= 0 and active_index < schemes.size():
+		scheme_active_index = active_index
+	else:
+		scheme_active_index = 0 if not schemes.is_empty() else -1
+	if is_instance_valid(scheme_delete_button):
+		scheme_delete_button.disabled = scheme_active_index < 0
+	scheme_panel.visible = scheme_has_items and is_instance_valid(settings_panel) and settings_panel.visible
+
+
 func set_boss_rage(ratio: float) -> void:
 	if not is_instance_valid(boss_rage_bg) or not is_instance_valid(boss_rage_bar):
 		return
 	var shown := boss_bar.visible
 	boss_rage_bg.visible = shown
 	boss_rage_bar.visible = shown
-	boss_rage_bar.size.x = 264.0 * clampf(ratio, 0.0, 1.0)
+	boss_rage_bg.position = Vector2.ZERO
+	boss_rage_bg.size = boss_rage_root.size
+	boss_rage_bar.position = Vector2.ZERO
+	boss_rage_bar.size = Vector2(boss_rage_root.size.x * clampf(ratio, 0.0, 1.0), boss_rage_root.size.y)
 
 
 func show_boss(current: float, maximum: float) -> void:

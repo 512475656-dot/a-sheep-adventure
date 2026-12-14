@@ -32,6 +32,8 @@ func set_param(param: String, value: float) -> void:
 			material_layer.set_shader_parameter("saturation", value)
 		"hue_shift":
 			material_layer.set_shader_parameter("hue_shift", value)
+		"vignette":
+			material_layer.set_shader_parameter("vignette", value)
 
 func enable() -> void:
 	visible = true

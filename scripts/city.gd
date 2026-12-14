@@ -6,7 +6,7 @@ signal enter_online
 signal return_to_menu
 
 const CITY_BG := preload("res://assets/ui/city_background.png")
-const HERO_TEXTURE := preload("res://assets/player/hero.png")
+const HERO_TEXTURE := preload("res://assets/player/outside_male.png")
 const WOOD_THEME := preload("res://assets/ui/modern_theme.tres")
 const ICON_IRON := preload("res://addons/pixel_ui/icons/sword.png")
 const ICON_GEM := preload("res://addons/pixel_ui/icons/gem.png")

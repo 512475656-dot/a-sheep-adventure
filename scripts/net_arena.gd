@@ -2,7 +2,7 @@ extends Node2D
 
 signal exit_requested
 
-const HERO_TEXTURE = preload("res://assets/player/hero.png")
+const HERO_TEXTURE = preload("res://assets/player/inside_male.png")
 const DEFAULT_PORT := 27015
 const ARENA_CENTER := Vector2(1200, 900)
 const ARENA_HALF := 900.0
@@ -27,7 +27,7 @@ var status_label: Label
 var room_label: Label
 
 class NetPlayer extends CharacterBody2D:
-	const HERO_TEXTURE = preload("res://assets/player/hero.png")
+	const HERO_TEXTURE = preload("res://assets/player/inside_male.png")
 	const ARENA_CENTER := Vector2(1200, 900)
 	const ARENA_HALF := 900.0
 	var peer_id := 0
@@ -51,7 +51,7 @@ class NetPlayer extends CharacterBody2D:
 		add_child(shape)
 		body = Sprite2D.new()
 		body.texture = HERO_TEXTURE
-		body.scale = Vector2(0.252, 0.252)
+		body.scale = Vector2(56.0 / maxf(1.0, float(HERO_TEXTURE.get_height())), 56.0 / maxf(1.0, float(HERO_TEXTURE.get_height())))
 		body.z_index = 20
 		add_child(body)
 		name_label = Label.new()

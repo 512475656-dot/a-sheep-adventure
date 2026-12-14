@@ -96,7 +96,7 @@ var world: ArenaWorld
 var rain_weather
 var post_process
 const PlayerScript = preload("res://scripts/player.gd")
-const NET_HERO_TEXTURE = preload("res://assets/player/hero.png")
+const NET_HERO_TEXTURE = preload("res://assets/player/inside_male.png")
 const EnemyScript = preload("res://scripts/enemy.gd")
 const ProjectileScript = preload("res://scripts/projectile.gd")
 const WorldScript = preload("res://scripts/arena_world.gd")
@@ -508,6 +508,9 @@ func _ready() -> void:
 	hud.post_process_changed.connect(_set_post_process)
 	hud.weather_save_requested.connect(_save_weather_level_default)
 	hud.weather_apply_scheme_requested.connect(_apply_next_weather_scheme)
+	hud.weather_scheme_selected.connect(_on_weather_scheme_selected)
+	hud.weather_scheme_delete_requested.connect(_delete_weather_scheme)
+	_refresh_weather_scheme_ui()
 	_load_weather_level_default()
 	if OS.get_cmdline_user_args().has("rain_demo"):
 		_set_rain_weather(true)
@@ -1817,7 +1820,7 @@ func _ensure_net_ghost(id: int, nickname: String) -> void:
 	ghost.z_index = 19
 	var sprite := Sprite2D.new()
 	sprite.texture = NET_HERO_TEXTURE
-	sprite.scale = Vector2(0.252, 0.252)
+	sprite.scale = Vector2(56.0 / maxf(1.0, float(NET_HERO_TEXTURE.get_height())), 56.0 / maxf(1.0, float(NET_HERO_TEXTURE.get_height())))
 	ghost.add_child(sprite)
 	var name_label := Label.new()
 	name_label.text = nickname
@@ -3077,9 +3080,12 @@ func _save_weather_level_default() -> void:
 	var scheme := {
 		"params": hud.weather_params.duplicate(true),
 		"colors": colors_json,
+		"post": hud.post_params.duplicate(true),
 	}
 	weather_schemes.append(scheme)
+	weather_scheme_cursor = weather_schemes.size() - 1
 	_save_weather_schemes()
+	_refresh_weather_scheme_ui()
 	if is_instance_valid(hud):
 		hud.show_toast("已保存 自定义方案%d" % weather_schemes.size(), Color("#8fe8ff"))
 
@@ -3089,13 +3095,16 @@ func _scheme_data(scheme: Dictionary) -> Dictionary:
 	var raw_colors: Dictionary = scheme.get("colors", {})
 	for key in raw_colors.keys():
 		colors_out[key] = Color(str(raw_colors[key]))
-	return {"enabled": hud.weather_enabled, "params": params.duplicate(true), "colors": colors_out, "post": {}}
+	var post: Dictionary = scheme.get("post", {})
+	return {"enabled": hud.weather_enabled, "params": params.duplicate(true), "colors": colors_out, "post": post.duplicate(true)}
 
 func _apply_weather_scheme(index: int, announce := true) -> void:
 	if index < 0 or index >= weather_schemes.size():
 		return
 	var data := _scheme_data(weather_schemes[index])
 	hud.apply_weather_default(data)
+	for key in data["post"].keys():
+		_set_post_process(str(key), float(data["post"][key]))
 	if is_instance_valid(rain_weather):
 		for key in data["params"].keys():
 			rain_weather.set_parameter(str(key), float(data["params"][key]))
@@ -3104,6 +3113,38 @@ func _apply_weather_scheme(index: int, announce := true) -> void:
 	if announce and is_instance_valid(hud):
 		hud.show_toast("已应用 自定义方案%d" % (index + 1), Color("#8fe8ff"))
 
+func _refresh_weather_scheme_ui() -> void:
+	if not is_instance_valid(hud):
+		return
+	_load_weather_schemes()
+	hud.set_weather_schemes(weather_schemes, weather_scheme_cursor)
+
+func _on_weather_scheme_selected(index: int) -> void:
+	_load_weather_schemes()
+	if index < 0 or index >= weather_schemes.size():
+		return
+	weather_scheme_cursor = index
+	_refresh_weather_scheme_ui()
+	_apply_weather_scheme(index)
+
+func _delete_weather_scheme(index: int) -> void:
+	_load_weather_schemes()
+	if index < 0 or index >= weather_schemes.size():
+		return
+	weather_schemes.remove_at(index)
+	if weather_schemes.is_empty():
+		weather_scheme_cursor = -1
+	else:
+		weather_scheme_cursor = mini(index, weather_schemes.size() - 1)
+	_save_weather_schemes()
+	_refresh_weather_scheme_ui()
+	if weather_schemes.is_empty():
+		_apply_builtin_weather_defaults()
+	else:
+		_apply_weather_scheme(weather_scheme_cursor, false)
+	if is_instance_valid(hud):
+		hud.show_toast("已删除自定义方案", Color("#8fe8ff"))
+
 func _apply_next_weather_scheme() -> void:
 	_load_weather_schemes()
 	if weather_schemes.is_empty():
@@ -3111,6 +3152,7 @@ func _apply_next_weather_scheme() -> void:
 			hud.show_toast("还没有保存方案", Color("#ffb86b"))
 		return
 	weather_scheme_cursor = (weather_scheme_cursor + 1) % weather_schemes.size()
+	_refresh_weather_scheme_ui()
 	_apply_weather_scheme(weather_scheme_cursor)
 
 func _apply_builtin_weather_defaults() -> void:

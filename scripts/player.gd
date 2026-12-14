@@ -81,7 +81,7 @@ var spirit_damage_mult := 1.0
 var blade_knockback := 0.0
 const SPIRIT_BASE_DAMAGE := 24.0
 const RUNE_MAX_CHARGE := 1.0
-const HERO_TEXTURE = preload("res://assets/player/hero.png")
+const HERO_TEXTURE = preload("res://assets/player/inside_male.png")
 const BLADES_PER_RING := [20, 30]
 const BLADE_VISUAL_CAP := 3.05
 const BLADE_BASE_SCALE := 0.8712
@@ -597,7 +597,7 @@ func spawn_dash_afterimage() -> void:
 	if not is_instance_valid(game) or not is_instance_valid(body_sprite):
 		return
 	var ghost := DashGhost.new()
-	ghost.setup(global_position, HERO_TEXTURE, body_sprite.flip_h, body_sprite.scale, Color(0.4, 0.95, 0.9, 0.45))
+	ghost.setup(global_position, body_sprite.texture, body_sprite.flip_h, body_sprite.scale, Color(0.4, 0.95, 0.9, 0.45))
 	game.effects.add_child(ghost)
 
 func spawn_dash_blade_ghosts() -> void:
