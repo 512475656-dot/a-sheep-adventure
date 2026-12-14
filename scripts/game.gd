@@ -511,6 +511,8 @@ func _ready() -> void:
 	hud.weather_scheme_selected.connect(_on_weather_scheme_selected)
 	hud.weather_scheme_delete_requested.connect(_delete_weather_scheme)
 	_refresh_weather_scheme_ui()
+	# Vignette is a global gameplay default, independent of weather schemes.
+	_set_post_process("vignette", float(hud.post_params.get("vignette", 0.75)))
 	_load_weather_level_default()
 	if OS.get_cmdline_user_args().has("rain_demo"):
 		_set_rain_weather(true)
@@ -3063,6 +3065,8 @@ func _load_weather_schemes() -> void:
 	if parsed is Array:
 		for entry in parsed:
 			if entry is Dictionary:
+				if entry.has("post") and typeof(entry["post"]) == TYPE_DICTIONARY:
+					entry["post"].erase("vignette")
 				weather_schemes.append(entry)
 
 func _save_weather_schemes() -> void:
@@ -3077,10 +3081,12 @@ func _save_weather_level_default() -> void:
 	var colors_json := {}
 	for key in hud.weather_colors.keys():
 		colors_json[key] = (hud.weather_colors[key] as Color).to_html(true)
+	var post_for_scheme: Dictionary = hud.post_params.duplicate(true)
+	post_for_scheme.erase("vignette")
 	var scheme := {
 		"params": hud.weather_params.duplicate(true),
 		"colors": colors_json,
-		"post": hud.post_params.duplicate(true),
+		"post": post_for_scheme,
 	}
 	weather_schemes.append(scheme)
 	weather_scheme_cursor = weather_schemes.size() - 1
@@ -3096,7 +3102,9 @@ func _scheme_data(scheme: Dictionary) -> Dictionary:
 	for key in raw_colors.keys():
 		colors_out[key] = Color(str(raw_colors[key]))
 	var post: Dictionary = scheme.get("post", {})
-	return {"enabled": hud.weather_enabled, "params": params.duplicate(true), "colors": colors_out, "post": post.duplicate(true)}
+	var post_out: Dictionary = post.duplicate(true)
+	post_out.erase("vignette")
+	return {"enabled": hud.weather_enabled, "params": params.duplicate(true), "colors": colors_out, "post": post_out}
 
 func _apply_weather_scheme(index: int, announce := true) -> void:
 	if index < 0 or index >= weather_schemes.size():
@@ -3104,6 +3112,8 @@ func _apply_weather_scheme(index: int, announce := true) -> void:
 	var data := _scheme_data(weather_schemes[index])
 	hud.apply_weather_default(data)
 	for key in data["post"].keys():
+		if str(key) == "vignette":
+			continue
 		_set_post_process(str(key), float(data["post"][key]))
 	if is_instance_valid(rain_weather):
 		for key in data["params"].keys():

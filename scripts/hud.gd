@@ -114,7 +114,7 @@ var post_params: Dictionary = {
 	"contrast": 1.0,
 	"saturation": 1.0,
 	"hue_shift": 0.0,
-	"vignette": 0.0,
+	"vignette": 0.75,
 }
 var weather_toggle: CheckButton
 var weather_sliders: Dictionary = {}
@@ -1202,6 +1202,9 @@ func apply_weather_default(data: Dictionary) -> void:
 			picker.color = colors[key]
 	var post: Dictionary = data.get("post", {})
 	for key in post.keys():
+		if str(key) == "vignette":
+			# Screen vignette is a global gameplay default, not a weather-scheme parameter.
+			continue
 		var value := float(post[key])
 		post_params[key] = value
 		var slider: HSlider = post_sliders.get(key)
