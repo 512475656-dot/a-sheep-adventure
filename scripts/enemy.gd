@@ -173,7 +173,8 @@ func setup(owner_game: Node, player: EmberPlayer, enemy_kind: String, difficulty
 		rival_blade_rotation_offset = PI * 0.5
 	elif kind == "boss":
 		rival_weapon_texture = load("res://tiles/short_sword_01.png")
-		rival_blade_rotation_offset = PI * 0.5
+		# Same orientation as the player's blades: short sword tip points outward.
+		rival_blade_rotation_offset = PI * 0.25
 	xp_value = int(xp_value * (1.0 + (enemy_level - 1) * 0.08))
 	hp = max_hp
 
