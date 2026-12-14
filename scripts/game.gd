@@ -266,11 +266,11 @@ func _carve_maze_walls() -> void:
 	var local_rng := RandomNumberGenerator.new()
 	local_rng.seed = 5300 + run_level * 173 + run_tier * 91
 	var total := _path_length()
-	var count: int = 24 if dungeon_is_big else 18
+	var count: int = 22 if dungeon_is_big else 16
 	var cell: float = 80.0
 	var carved := 0
 	for i in count:
-		var along := total * local_rng.randf_range(0.12, 0.88)
+		var along := total * local_rng.randf_range(0.14, 0.86)
 		var base := _path_point_at(along)
 		var ahead := _path_point_at(minf(along + 80.0, total))
 		var tangent := ahead - base
@@ -280,14 +280,19 @@ func _carve_maze_walls() -> void:
 		var normal := tangent.orthogonal()
 		var side := 1.0 if local_rng.randf() < 0.5 else -1.0
 		var width: float = dungeon_mask.half_width_at(base)
-		var lateral: float = width * local_rng.randf_range(0.40, 0.60) * side
+		var lateral: float = width * local_rng.randf_range(0.42, 0.62) * side
 		var center := base + normal * lateral
-		var cells_x := local_rng.randi_range(2, 4)
-		var cells_y := local_rng.randi_range(2, 4)
-		if local_rng.randf() < 0.4:
+		var cells_x := 2
+		var cells_y := 2
+		var roll := local_rng.randf()
+		if roll < 0.35:
+			# Big hollow block: thick wall shell with a black core inside.
+			cells_x = local_rng.randi_range(5, 8)
+			cells_y = local_rng.randi_range(4, 7)
+		elif roll < 0.65:
 			cells_x = local_rng.randi_range(3, 6)
 			cells_y = 2
-		elif local_rng.randf() < 0.4:
+		elif roll < 0.85:
 			cells_x = 2
 			cells_y = local_rng.randi_range(3, 6)
 		for ix in cells_x:
@@ -297,15 +302,15 @@ func _carve_maze_walls() -> void:
 					(float(iy) - float(cells_y - 1) * 0.5) * cell
 				)
 				var near: Vector2 = dungeon_mask.nearest_point(p)
-				if p.distance_to(near) < width * 0.48:
+				if p.distance_to(near) < width * 0.50:
 					continue
-				if p.distance_to(spawn_origin) < 260.0:
+				if p.distance_to(spawn_origin) < 300.0:
 					continue
-				if p.distance_to(dungeon_final_point) < 300.0:
+				if p.distance_to(dungeon_final_point) < 340.0:
 					continue
 				var near_arena := false
 				for arena in dungeon_arenas:
-					if p.distance_to(arena["pos"]) < float(arena["radius"]) + 60.0:
+					if p.distance_to(arena["pos"]) < float(arena["radius"]) + 80.0:
 						near_arena = true
 						break
 				if near_arena:

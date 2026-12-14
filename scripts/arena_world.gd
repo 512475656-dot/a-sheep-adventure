@@ -172,13 +172,17 @@ func is_border_wall(tx: int, ty: int) -> bool:
 				continue
 			if cell_is_floor(tx + dx, ty + dy):
 				return true
-	# Solid wall blocks inside the corridor (erased floor): draw them fully.
+	# Wall blocks inside the corridor: only the outer shell (2 cells from floor)
+	# is drawn; the core stays a black void, like holes in a maze.
 	if is_instance_valid(dungeon_mask):
 		var center := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
 		var nearest: Vector2 = dungeon_mask.call("nearest_point", center)
 		var width: float = dungeon_mask.call("half_width_at", center)
 		if center.distance_to(nearest) <= width:
-			return true
+			for dy in range(-2, 3):
+				for dx in range(-2, 3):
+					if cell_is_floor(tx + dx, ty + dy):
+						return true
 	return false
 
 # The dungeon border is built as its own warm grey cave masonry instead of the
