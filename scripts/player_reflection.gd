@@ -1,12 +1,13 @@
 extends Node2D
 
-## Simple player reflection: a vertically flipped copy of the player's body
-## sprite, mirrored around an anchor at the player's feet. Drawn after the
-## world/puddles/walls but before enemies and the player.
+## Simple water reflection: vertically flipped copies of the player's body,
+## the orbiting blades and the homing spirit swords, mirrored around an anchor
+## at the player's feet. Drawn after world/puddles/walls, before actors.
 
 var game
 var player
-const TINT := Color(0.62, 0.84, 1.0, 0.34)
+const REFLECT_TINT := Color(0.62, 0.84, 1.0, 0.34)
+const SWORD_TINT := Color(0.62, 0.84, 1.0, 0.30)
 const FEET_ANCHOR_Y := 16.0
 
 
@@ -25,19 +26,42 @@ func _draw() -> void:
 	var rw = game.get("rain_weather")
 	if rw == null or not rw.visible:
 		return
-	var bs: Sprite2D = player.get("body_sprite")
-	if not is_instance_valid(bs) or bs.texture == null:
-		return
 	var anchor := Vector2(player.global_position.x, player.global_position.y + FEET_ANCHOR_Y)
-	# Mirror across the horizontal line through the anchor.
 	var mirror := Transform2D(Vector2(1.0, 0.0), Vector2(0.0, -1.0), Vector2(0.0, anchor.y * 2.0))
-	var m: Transform2D = mirror * bs.global_transform
-	if bs.flip_h:
+
+	# Player body.
+	var bs: Sprite2D = player.get("body_sprite")
+	if is_instance_valid(bs) and bs.texture != null:
+		_draw_mirror_sprite(bs, mirror, REFLECT_TINT)
+	# Orbiting blades (same data the player uses for rendering).
+	var blades: Array = player.get("blade_sprites")
+	if blades != null:
+		for blade in blades:
+			if is_instance_valid(blade) and blade.visible and blade.texture != null:
+				_draw_mirror_sprite(blade, mirror, SWORD_TINT)
+	# Homing spirit swords live in the effects container.
+	var effects = game.get("effects")
+	if is_instance_valid(effects):
+		for node in effects.get_children():
+			if node is SpiritSword:
+				var sword_sprite = node.get("sprite")
+				if is_instance_valid(sword_sprite) and sword_sprite.texture != null:
+					_draw_mirror_sprite(sword_sprite, mirror, SWORD_TINT)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _draw_mirror_sprite(sprite: Sprite2D, mirror: Transform2D, tint: Color) -> void:
+	var m: Transform2D = mirror * sprite.global_transform
+	if sprite.flip_h:
 		m = m * Transform2D(Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2.ZERO)
 	draw_set_transform_matrix(m)
-	var tex: Texture2D = bs.texture
+	var tex: Texture2D = sprite.texture
 	var size := tex.get_size()
-	var tint := TINT
-	tint.a *= bs.modulate.a
-	draw_texture_rect(tex, Rect2(-size * 0.5, size), false, tint)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var mod := sprite.modulate
+	var colors := Color(
+		tint.r * mod.r,
+		tint.g * mod.g,
+		tint.b * mod.b,
+		tint.a * mod.a
+	)
+	draw_texture_rect(tex, Rect2(-size * 0.5, size), false, colors)
