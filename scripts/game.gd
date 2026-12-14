@@ -3026,8 +3026,8 @@ func _set_rain_weather(enabled: bool) -> void:
 	if enabled:
 		if not is_instance_valid(rain_weather):
 			rain_weather = RainWeatherScene.instantiate()
-			add_child(rain_weather)
 			rain_weather.setup(camera, dungeon_mask, world)
+			add_child(rain_weather)
 		rain_weather.set_weather_visible(true)
 		for param in hud.weather_params.keys():
 			rain_weather.set_parameter(str(param), float(hud.weather_params[param]))
