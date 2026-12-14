@@ -14,6 +14,7 @@ signal weather_color_changed(param: String, color: Color)
 signal post_process_changed(param: String, value: float)
 signal boss_rage_changed(value: float)
 signal weather_save_requested
+signal weather_apply_scheme_requested
 
 const WOOD_THEME = preload("res://assets/ui/modern_theme.tres")
 const UiKit = preload("res://scripts/ui_kit.gd")
@@ -89,6 +90,7 @@ var weather_params: Dictionary = {
 	"rain_angle_degrees": 18.0,
 	"rain_length": 0.75,
 	"rain_brightness": 1.0,
+	"rain_speed": 1.0,
 	"puddle_scale": 110.0,
 	"reflection_strength": 1.0,
 	"shape_variation": 0.30,
@@ -96,6 +98,8 @@ var weather_params: Dictionary = {
 	"puddle_brightness": 1.0,
 	"ripple_strength": 1.0,
 	"ripple_size": 1.0,
+	"ripple_count": 8.0,
+	"depth_strength": 0.7,
 }
 var weather_colors: Dictionary = {
 	"rain_color": Color(0.65, 0.82, 0.95, 0.80),
@@ -585,7 +589,7 @@ func build_ui() -> void:
 	)
 	settings_panel.add_child(weather_toggle)
 	var save_weather := Button.new()
-	save_weather.text = "保存默认"
+	save_weather.text = "保存方案"
 	save_weather.position = Vector2(258, 141)
 	save_weather.size = Vector2(96, 32)
 	save_weather.theme = WOOD_THEME
@@ -594,6 +598,16 @@ func build_ui() -> void:
 	save_weather.focus_mode = Control.FOCUS_NONE
 	save_weather.pressed.connect(func(): weather_save_requested.emit())
 	settings_panel.add_child(save_weather)
+	var apply_weather := Button.new()
+	apply_weather.text = "应用方案"
+	apply_weather.position = Vector2(144, 141)
+	apply_weather.size = Vector2(108, 32)
+	apply_weather.theme = WOOD_THEME
+	apply_weather.add_theme_font_override("font", ui_font)
+	apply_weather.add_theme_font_size_override("font_size", 12)
+	apply_weather.focus_mode = Control.FOCUS_NONE
+	apply_weather.pressed.connect(func(): weather_apply_scheme_requested.emit())
+	settings_panel.add_child(apply_weather)
 	var rain_title := label("雨", 14, Color("#ffd478"))
 	rain_title.position = Vector2(16, 182)
 	settings_panel.add_child(rain_title)

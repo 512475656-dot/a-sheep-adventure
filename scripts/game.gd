@@ -75,6 +75,8 @@ var chest_rate_mult := 1.0
 var extra_chests := 0
 var weapon_id := ""
 var spirit_sword_range := 800.0
+var weather_schemes: Array = []
+var weather_scheme_cursor := -1
 var spirit_launch_queue: Array[Dictionary] = []
 var spirit_launch_running := false
 var enemy_lod_timer := 0.0
@@ -505,6 +507,7 @@ func _ready() -> void:
 	hud.weather_color_changed.connect(_set_weather_color)
 	hud.post_process_changed.connect(_set_post_process)
 	hud.weather_save_requested.connect(_save_weather_level_default)
+	hud.weather_apply_scheme_requested.connect(_apply_next_weather_scheme)
 	_load_weather_level_default()
 	if OS.get_cmdline_user_args().has("rain_demo"):
 		_set_rain_weather(true)
@@ -3042,18 +3045,93 @@ func _run_vfx_demo() -> void:
 func _weather_level_config_path() -> String:
 	return "user://level_weather.cfg"
 
+func _weather_schemes_path() -> String:
+	return "user://weather_schemes.json"
+
+func _load_weather_schemes() -> void:
+	weather_schemes = []
+	if not FileAccess.file_exists(_weather_schemes_path()):
+		return
+	var file := FileAccess.open(_weather_schemes_path(), FileAccess.READ)
+	if file == null:
+		return
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	if parsed is Array:
+		for entry in parsed:
+			if entry is Dictionary:
+				weather_schemes.append(entry)
+
+func _save_weather_schemes() -> void:
+	var file := FileAccess.open(_weather_schemes_path(), FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify(weather_schemes, "\t"))
+	file.close()
+
 func _save_weather_level_default() -> void:
-	var cfg := ConfigFile.new()
-	cfg.load(_weather_level_config_path())
-	var data := {
-		"enabled": hud.weather_enabled,
+	_load_weather_schemes()
+	var colors_json := {}
+	for key in hud.weather_colors.keys():
+		colors_json[key] = (hud.weather_colors[key] as Color).to_html(true)
+	var scheme := {
 		"params": hud.weather_params.duplicate(true),
-		"colors": hud.weather_colors.duplicate(true),
-		"post": hud.post_params.duplicate(true),
+		"colors": colors_json,
 	}
-	cfg.set_value("level_%d" % run_level, "data", data)
-	cfg.save(_weather_level_config_path())
-	hud.show_toast("天气参数已保存为第 %d 关默认效果" % run_level, Color("#8fe8ff"))
+	weather_schemes.append(scheme)
+	_save_weather_schemes()
+	if is_instance_valid(hud):
+		hud.show_toast("已保存 自定义方案%d" % weather_schemes.size(), Color("#8fe8ff"))
+
+func _scheme_data(scheme: Dictionary) -> Dictionary:
+	var params: Dictionary = scheme.get("params", {})
+	var colors_out := {}
+	var raw_colors: Dictionary = scheme.get("colors", {})
+	for key in raw_colors.keys():
+		colors_out[key] = Color(str(raw_colors[key]))
+	return {"enabled": hud.weather_enabled, "params": params.duplicate(true), "colors": colors_out, "post": {}}
+
+func _apply_weather_scheme(index: int, announce := true) -> void:
+	if index < 0 or index >= weather_schemes.size():
+		return
+	var data := _scheme_data(weather_schemes[index])
+	hud.apply_weather_default(data)
+	if is_instance_valid(rain_weather):
+		for key in data["params"].keys():
+			rain_weather.set_parameter(str(key), float(data["params"][key]))
+		for key in data["colors"].keys():
+			rain_weather.set_color_parameter(str(key), data["colors"][key])
+	if announce and is_instance_valid(hud):
+		hud.show_toast("已应用 自定义方案%d" % (index + 1), Color("#8fe8ff"))
+
+func _apply_next_weather_scheme() -> void:
+	_load_weather_schemes()
+	if weather_schemes.is_empty():
+		if is_instance_valid(hud):
+			hud.show_toast("还没有保存方案", Color("#ffb86b"))
+		return
+	weather_scheme_cursor = (weather_scheme_cursor + 1) % weather_schemes.size()
+	_apply_weather_scheme(weather_scheme_cursor)
+
+func _apply_builtin_weather_defaults() -> void:
+	var defaults := {
+		"rain_thickness": 0.075, "rain_density": 0.8, "rain_angle_degrees": 18.0,
+		"rain_brightness": 1.0, "rain_length": 0.75, "rain_speed": 1.0,
+		"puddle_scale": 110.0, "reflection_strength": 1.0, "shape_variation": 0.30,
+		"size_random": 0.55, "puddle_brightness": 1.0, "ripple_size": 1.0,
+		"ripple_count": 8.0, "depth_strength": 0.7
+	}
+	var default_colors := {
+		"rain_color": Color(0.65, 0.82, 0.95, 0.80),
+		"water_color": Color(0.22, 0.60, 0.66, 1.0),
+		"rim_color": Color(0.55, 0.86, 0.90, 1.0)
+	}
+	hud.apply_weather_default({"enabled": hud.weather_enabled, "params": defaults, "colors": default_colors, "post": {}})
+	if is_instance_valid(rain_weather):
+		for param in defaults.keys():
+			rain_weather.set_parameter(str(param), float(defaults[param]))
+		for param in default_colors.keys():
+			rain_weather.set_color_parameter(str(param), default_colors[param])
 
 func _load_weather_level_default() -> void:
 	var cfg := ConfigFile.new()
@@ -3091,34 +3169,12 @@ func _set_rain_weather(enabled: bool) -> void:
 			rain_weather.setup(camera, dungeon_mask, world)
 			add_child(rain_weather)
 		rain_weather.set_weather_visible(true)
-		# TEMP: every rainy scene uses the built-in defaults (no saved tuning).
-		var defaults := {
-			"rain_thickness": 0.075, "rain_density": 0.8, "rain_angle_degrees": 18.0,
-			"rain_brightness": 1.0, "rain_length": 0.75, "rain_speed": 1.0,
-			"puddle_scale": 110.0, "reflection_strength": 1.0, "shape_variation": 0.30,
-			"size_random": 0.55, "puddle_brightness": 1.0, "ripple_size": 1.0,
-			"ripple_count": 8.0, "depth_strength": 0.7
-		}
-		var default_colors := {
-			"rain_color": Color(0.65, 0.82, 0.95, 0.80),
-			"water_color": Color(0.22, 0.60, 0.66, 1.0),
-			"rim_color": Color(0.55, 0.86, 0.90, 1.0)
-		}
-		for param in defaults.keys():
-			rain_weather.set_parameter(str(param), float(defaults[param]))
-			if hud.weather_params.has(param):
-				hud.weather_params[param] = float(defaults[param])
-			if hud.weather_sliders.has(param):
-				var slider = hud.weather_sliders[param]
-				slider.set_value_no_signal(float(defaults[param]))
-				if hud.weather_value_labels.has(param):
-					hud.weather_value_labels[param].text = "%.2f" % float(defaults[param])
-		for param in default_colors.keys():
-			rain_weather.set_color_parameter(str(param), default_colors[param])
-			if hud.weather_colors.has(param):
-				hud.weather_colors[param] = default_colors[param]
-			if hud.weather_color_pickers.has(param):
-				hud.weather_color_pickers[param].color = default_colors[param]
+		_load_weather_schemes()
+		if not weather_schemes.is_empty():
+			# Rainy levels randomly use one of the saved custom schemes.
+			_apply_weather_scheme(rng.randi_range(0, weather_schemes.size() - 1), false)
+		else:
+			_apply_builtin_weather_defaults()
 	elif is_instance_valid(rain_weather):
 		rain_weather.set_weather_visible(false)
 
