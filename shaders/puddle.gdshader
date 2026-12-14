@@ -119,16 +119,20 @@ void fragment() {
 	float ripple_mask = clamp(ripple * ripple_strength, 0.0, 1.0);
 
 	float depth = clamp((puddle - 0.20) / 0.80, 0.0, 1.0);
-	depth = pow(depth, mix(1.7, 0.55, clamp(depth_strength, 0.0, 1.0)));
+	depth = pow(depth, mix(0.55, 1.9, clamp(depth_strength, 0.0, 1.0)));
 
 	vec3 color = water_color.rgb * puddle_brightness;
-	color = mix(color, rim_color.rgb * 1.15, ripple_mask * 0.16 * reflection_strength);
+	// Reflection slider: mirror-like sheen (edge colour mixed into the water),
+	// stronger on ripple rings; 0 = pure water colour, 2 = bright glossy water.
+	float refl = clamp(reflection_strength, 0.0, 2.0);
+	float sheen = (0.10 + 0.35 * ripple_mask) * clamp(refl * 0.5, 0.0, 1.0);
+	color = mix(color, rim_color.rgb * 1.35, sheen);
 	color = mix(color, water_color.rgb * 0.82, depth * 0.35 * depth_strength);
 
 	// Thin bright highlight line right at the outer edge.
 	float edge_t = clamp((puddle - 0.25) / 0.60, 0.0, 1.0);
 	float rim_line = smoothstep(0.0, 0.05, edge_t) * (1.0 - smoothstep(0.05, 0.16, edge_t));
-	color = mix(color, rim_color.rgb * 1.55, rim_line * 0.60);
+	color = mix(color, rim_color.rgb * 1.55, rim_line * 0.60 * clamp(0.4 + refl * 0.6, 0.0, 1.6));
 	float alpha = (puddle * mix(0.34, 0.60, depth) + ripple_mask * 0.10) * wetness * walk;
 	alpha += rim_line * 0.16 * wetness * walk;
 	COLOR = vec4(color, clamp(alpha, 0.0, 0.66));
