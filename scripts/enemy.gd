@@ -507,12 +507,12 @@ func _physics_process(delta: float) -> void:
 	if mouse_variant:
 		_set_facing(to_target.x)
 	var move_dir := dir
-	var needs_path: bool = boss or kind == "rival" or (aggro_active and dist > 300.0)
-	if game is Node and game.dungeon_mode and needs_path and kind in ["chaser", "shooter", "tank", "boss", "rival"]:
+	var needs_path: bool = boss or kind == "rival" or (aggro_active and dist > 120.0)
+	if game is Node and game.dungeon_mode and needs_path:
 		path_route_timer -= delta
 		if path_route_timer <= 0.0:
-			path_route_timer = 0.35 if boss else 0.55
-			path_route = game.dungeon_mask.route_between(global_position, target.global_position)
+			path_route_timer = 0.30 if boss else 0.50
+			path_route = game.dungeon_mask.find_route(global_position, target.global_position)
 			path_route_index = 0
 		while path_route_index < path_route.size() and global_position.distance_to(path_route[path_route_index]) < 44.0:
 			path_route_index += 1

@@ -100,6 +100,85 @@ func project_path(pos: Vector2) -> Dictionary:
 		cumulative += seg_len
 	return {"point": best, "along": best_along}
 
+
+func has_cell(cell: Vector2i) -> bool:
+	return is_instance_valid(map_data) and map_data.has_cell(cell)
+
+func cell_center(cell: Vector2i) -> Vector2:
+	return Vector2(cell.x * TILE + TILE * 0.5, cell.y * TILE + TILE * 0.5)
+
+func _astar(from: Vector2, to: Vector2, limit := 3500) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if not is_instance_valid(map_data) or map_data.cell_count() <= 0:
+		return out
+	var start: Vector2i = map_data.world_to_cell(from)
+	var goal: Vector2i = map_data.world_to_cell(to)
+	if not has_cell(goal):
+		return out
+	var open: Array[Vector2i] = [start]
+	var came := {start: start}
+	var cost := {start: 0.0}
+	var steps := 0
+	while not open.is_empty() and steps < limit:
+		steps += 1
+		var best_i := 0
+		var best_f := INF
+		for i in open.size():
+			var c: Vector2i = open[i]
+			var f: float = float(cost[c]) + float(c.distance_squared_to(goal))
+			if f < best_f:
+				best_f = f
+				best_i = i
+		var current: Vector2i = open[best_i]
+		if current == goal:
+			break
+		open.remove_at(best_i)
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				if dx == 0 and dy == 0:
+					continue
+				var n := current + Vector2i(dx, dy)
+				if not has_cell(n):
+					continue
+				# Do not cut corners diagonally through walls.
+				if dx != 0 and dy != 0:
+					if not has_cell(current + Vector2i(dx, 0)) or not has_cell(current + Vector2i(0, dy)):
+						continue
+				var ng: float = float(cost[current]) + (1.4142 if dx != 0 and dy != 0 else 1.0)
+				if not cost.has(n) or ng < float(cost[n]):
+					cost[n] = ng
+					came[n] = current
+					if not open.has(n):
+						open.append(n)
+	if not came.has(goal):
+		return out
+	var cells: Array[Vector2i] = []
+	var walk: Vector2i = goal
+	while walk != start:
+		cells.push_front(walk)
+		walk = came[walk]
+	out.append(from)
+	var i := 0
+	while i < cells.size():
+		var j := mini(cells.size() - 1, i + 2)
+		out.append(cell_center(cells[j]))
+		i = j + 1
+	return out
+
+func find_route(from: Vector2, to: Vector2) -> PackedVector2Array:
+	if not active:
+		var direct := PackedVector2Array()
+		direct.append(to)
+		return direct
+	if line_clear(from, to):
+		var direct := PackedVector2Array()
+		direct.append(to)
+		return direct
+	var route := _astar(from, to)
+	if route.size() > 1:
+		return route
+	return route_between(from, to)
+
 func line_clear(from: Vector2, to: Vector2) -> bool:
 	var length := from.distance_to(to)
 	var steps := maxi(2, int(ceil(length / 55.0)))
