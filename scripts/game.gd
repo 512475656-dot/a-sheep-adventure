@@ -3122,6 +3122,15 @@ func _set_rain_weather(enabled: bool) -> void:
 	elif is_instance_valid(rain_weather):
 		rain_weather.set_weather_visible(false)
 
+func _set_boss_rage_debug(value: float) -> void:
+	if not is_instance_valid(enemies):
+		return
+	for e in enemies.get_children():
+		if e is EmberEnemy and e.boss:
+			e.set_boss_rage_debug(value)
+			break
+
+
 func _open_talent_book() -> void:
 	hud.show_talent_book(run_upgrades, run_qualities)
 

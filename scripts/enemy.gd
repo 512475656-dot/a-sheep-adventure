@@ -1160,6 +1160,14 @@ func apply_poison(dps: float, duration := 3.0) -> void:
 	if is_instance_valid(game):
 		game.spawn_burst(global_position + Vector2(0, -8), Color("#6fe37a"), 9)
 
+func set_boss_rage_debug(value: float) -> void:
+	if not boss:
+		return
+	boss_rage = clampf(value, 0.0, BOSS_RAGE_MAX)
+	if boss_rage >= BOSS_RAGE_MAX:
+		_add_boss_rage(0.0)
+
+
 func _add_boss_rage(amount: float) -> void:
 	boss_rage = minf(BOSS_RAGE_MAX, boss_rage + maxf(2.0, amount * 0.35))
 	if boss_rage >= BOSS_RAGE_MAX:

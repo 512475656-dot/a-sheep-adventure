@@ -12,6 +12,7 @@ signal weather_toggled(enabled: bool)
 signal weather_param_changed(param: String, value: float)
 signal weather_color_changed(param: String, color: Color)
 signal post_process_changed(param: String, value: float)
+signal boss_rage_changed(value: float)
 signal weather_save_requested
 
 const WOOD_THEME = preload("res://assets/ui/modern_theme.tres")
@@ -626,14 +627,40 @@ func build_ui() -> void:
 	_add_post_slider(settings_panel, 804, "对比", "contrast", 0.5, 1.8, 0.01)
 	_add_post_slider(settings_panel, 832, "饱和", "saturation", 0.0, 1.8, 0.01)
 	_add_post_slider(settings_panel, 860, "色相", "hue_shift", -180.0, 180.0, 1.0)
+	var boss_dbg_title := label("BOSS", 14, Color("#ffd478"))
+	boss_dbg_title.position = Vector2(16, 894)
+	settings_panel.add_child(boss_dbg_title)
+	var rage_label := label("BOSS怒气", 12, Color("#dbe8e2"))
+	rage_label.position = Vector2(16, 923)
+	rage_label.size = Vector2(96, 22)
+	rage_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	settings_panel.add_child(rage_label)
+	var rage_slider := HSlider.new()
+	rage_slider.position = Vector2(112, 918)
+	rage_slider.size = Vector2(250, 26)
+	rage_slider.min_value = 0.0
+	rage_slider.max_value = 100.0
+	rage_slider.step = 1.0
+	rage_slider.value = 0.0
+	rage_slider.focus_mode = Control.FOCUS_NONE
+	settings_panel.add_child(rage_slider)
+	var rage_value := label("0", 10, Color("#9fe8ff"))
+	rage_value.position = Vector2(368, 922)
+	rage_value.size = Vector2(60, 20)
+	rage_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	settings_panel.add_child(rage_value)
+	rage_slider.value_changed.connect(func(v: float):
+		rage_value.text = "%d" % int(v)
+		boss_rage_changed.emit(v)
+	)
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2.ZERO
 	scroll.size = settings_panel.size
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	settings_panel.add_child(scroll)
 	var content := Control.new()
-	content.custom_minimum_size = Vector2(430, 960)
-	content.size = Vector2(430, 960)
+	content.custom_minimum_size = Vector2(430, 1000)
+	content.size = Vector2(430, 1000)
 	scroll.add_child(content)
 	for child in settings_panel.get_children():
 		if child == settings_bg or child == scroll:
