@@ -46,8 +46,10 @@ void fragment() {
 		float x_jitter = 0.40 + (h - 0.5) * 0.42 + (hash21(id + 41.0) - 0.5) * 0.18;
 		float x_line = smoothstep(rain_thickness * (0.7 + h * 0.8), rain_thickness * 0.08, abs(f.x - x_jitter));
 		float length_norm = clamp(rain_length, 0.2, 1.8) * (0.55 + h * 0.9);
+		length_norm = clamp(length_norm, 0.08, 1.0);
 		float ly = f.y / max(0.1, length_norm);
-		float y_fade = smoothstep(0.0, 0.20, ly) * smoothstep(1.0, 0.56, ly);
+		float y_fade = smoothstep(0.0, 0.20, ly) * (1.0 - smoothstep(0.60, 1.0, ly));
+		if (ly > 1.0) { y_fade = 0.0; }
 		rain += selected * x_line * y_fade * (0.32 + fl * 0.07);
 	}
 
