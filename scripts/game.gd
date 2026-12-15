@@ -271,9 +271,9 @@ func _carve_maze_walls() -> void:
 	var cell := 80.0
 	var total := _path_length()
 	var carved := 0
-	var patterns := [Vector2i(5, 4), Vector2i(4, 5), Vector2i(6, 4), Vector2i(4, 4)]
-	var step := cell * 5.0
-	var along := cell * 4.0
+	var patterns := [Vector2i(6, 4), Vector2i(5, 4)]
+	var step := cell * 9.0
+	var along := cell * 6.0
 	var side := 1.0 if (run_level % 2 == 1) else -1.0
 	var idx := 0
 	while along < total - cell * 4.0:
