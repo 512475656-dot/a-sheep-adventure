@@ -81,6 +81,7 @@ var spirit_damage_mult := 1.0
 var blade_knockback := 0.0
 const SPIRIT_BASE_DAMAGE := 24.0
 const RUNE_MAX_CHARGE := 1.0
+const RUNE_MIN_CHARGE := 0.5
 const HERO_TEXTURE = preload("res://assets/player/inside_male.png")
 const BLADES_PER_RING := [20, 30]
 const BLADE_VISUAL_CAP := 3.05
@@ -108,6 +109,9 @@ var rune_recharge := 0.0
 var rune_poison_mode := false
 var rune_mark_enabled := false
 var rune_mark_damage_bonus := 0.0
+var rune_pierce := false
+var rune_shock := false
+var rune_thunder := false
 var dash_time := 0.0
 var dash_dir := Vector2.RIGHT
 var aim_dir := Vector2.RIGHT
@@ -528,11 +532,12 @@ func _physics_process(delta: float) -> void:
 	if charging:
 		charge_time = minf(RUNE_MAX_CHARGE, charge_time + delta)
 		if Input.is_action_just_released("shoot"):
-			charging = false
-			if rune_charges > 0:
-				rune_charges -= 1
-				rune_recharge = 5.0
-				game.cast_rune_spell(global_position, aim_dir, rune_poison_mode, rune_range_ratio())
+			if charge_time >= RUNE_MIN_CHARGE:
+				_release_rune_charge()
+			else:
+				# Release too early: cancel instead of firing a weak shot.
+				charging = false
+				charge_time = 0.0
 	if Input.is_action_just_pressed("dash") and dash_charges > 0:
 		dash_dir = movement.normalized() if movement.length() > 0.1 else aim_dir
 		dash_time = 0.20
@@ -615,6 +620,17 @@ func spawn_dash_blade_ghosts() -> void:
 
 func rune_range_ratio() -> float:
 	return clampf(charge_time / RUNE_MAX_CHARGE, 0.15, 1.0)
+
+func _release_rune_charge() -> void:
+	if not charging:
+		return
+	charging = false
+	if rune_charges <= 0:
+		return
+	rune_charges -= 1
+	rune_recharge = 5.0
+	if is_instance_valid(game):
+		game.cast_rune_spell(global_position, aim_dir, rune_poison_mode, rune_range_ratio())
 
 func get_ability_ratio() -> float:
 	return clampf(1.0 - ability_cd / ABILITY_BASE_CD, 0.0, 1.0)
@@ -794,6 +810,12 @@ func apply_upgrade(id: String, power := 1) -> void:
 			poison_thunder_talent = true
 		"poison_gas":
 			rune_poison_mode = true
+		"rune_pierce":
+			rune_pierce = true
+		"rune_shock":
+			rune_shock = true
+		"rune_thunder":
+			rune_thunder = true
 		"thunder_bounce":
 			spirit_bounces = mini(6, spirit_bounces + maxi(1, power))
 		"thunder_power":

@@ -85,8 +85,14 @@ func _physics_process(delta: float) -> void:
 		return
 	if is_instance_valid(target) and target.alive:
 		var distance := target.global_position.distance_to(global_position)
-		if distance < 340.0:
-			global_position = global_position.move_toward(target.global_position, (340.0 + (340.0 - distance)) * delta)
+		var magnet_all := false
+		if is_instance_valid(game):
+			magnet_all = float(game.get("loot_magnet_timer")) > 0.0
+		if distance < 340.0 or magnet_all:
+			var pull_speed := 340.0 + (340.0 - distance)
+			if magnet_all:
+				pull_speed = maxf(900.0, distance * 2.2)
+			global_position = global_position.move_toward(target.global_position, pull_speed * delta)
 		if distance < 32.0:
 			_collect()
 	queue_redraw()

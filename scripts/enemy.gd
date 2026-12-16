@@ -71,6 +71,8 @@ var boss_windup := 0.0
 var boss_dash_dir := Vector2.ZERO
 var boss_dash_hit_ids: Dictionary = {}
 var phase := 0.0
+var lod_interval := 0.0
+var lod_timer := 0.0
 var sprite: Sprite2D
 var flash_sprite: Sprite2D
 var last_attacker: Node2D
@@ -455,6 +457,11 @@ func _move_dungeon_safe() -> void:
 		stuck_time = 0.0
 
 func _physics_process(delta: float) -> void:
+	if lod_interval > 0.0:
+		lod_timer -= delta
+		if lod_timer > 0.0:
+			return
+		lod_timer = lod_interval
 	if not is_instance_valid(target) or not target.alive: return
 	if boss and boss_armor > 0.0:
 		boss_armor = maxf(0.0, boss_armor - delta)
@@ -1169,17 +1176,29 @@ func set_boss_rage_debug(value: float) -> void:
 
 
 func _add_boss_rage(amount: float) -> void:
-	boss_rage = minf(BOSS_RAGE_MAX, boss_rage + maxf(2.0, amount * 0.35))
+	boss_rage = minf(BOSS_RAGE_MAX, boss_rage + maxf(3.0, amount * 0.50))
 	if boss_rage >= BOSS_RAGE_MAX:
 		boss_rage = 0.0
 		boss_armor = BOSS_ARMOR_TIME
-		# Super armor: immune to knockback/stun and immediately casts a skill.
-		boss_dash_cd = 0.0
-		boss_windup = 0.25
+		# Super armor: immune to knockback/stun, takes 50% less damage,
+		# and immediately begins a dash wind-up.
+		boss_dash_time = 0.0
+		boss_dash_cd = 3.0
+		boss_windup = _boss_rage_windup_time()
+		if is_instance_valid(target):
+			boss_dash_dir = (target.global_position - global_position).normalized()
+		boss_dash_hit_ids.clear()
 		_fire_boss_radial_volley()
 		if is_instance_valid(game):
 			game.spawn_burst(global_position, Color("#ffd478"), 24)
 			game.shake_camera(3.0)
+
+func _boss_rage_windup_time() -> float:
+	var run_tier := 1
+	if is_instance_valid(game):
+		run_tier = maxi(1, int(game.get("run_tier")))
+	var stage := float(maxi(0, boss_tier - 1)) + float(run_tier - 1) * 1.4
+	return clampf(1.5 - stage * 0.15, 0.5, 1.5)
 
 func take_damage(amount: float, ignite := false, crit := false, hit_sound := true, apply_stun := true) -> void:
 	if hp <= 0: return
@@ -1187,10 +1206,13 @@ func take_damage(amount: float, ignite := false, crit := false, hit_sound := tru
 		game.play_monster_hit(global_position)
 	if apply_stun and kind != "rival" and not boss:
 		stun_time = maxf(stun_time, 0.4)
+	var rage_damage := amount
+	if boss and boss_armor > 0.0:
+		amount *= 0.5
 	hp -= amount
 	hit_flash = 0.16
 	if boss and hp > 0.0:
-		_add_boss_rage(amount)
+		_add_boss_rage(rage_damage)
 	_refresh_aggro()
 	if ignite: burn_time = maxf(burn_time, 3.0)
 	if ignite and is_instance_valid(game):

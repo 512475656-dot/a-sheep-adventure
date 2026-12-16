@@ -177,6 +177,9 @@ var upgrade_data := {
 	"thunder_power":{"name":"引雷强化","desc":"雷电伤害 +25%","icon":"ϟ"},
 	"poison_thunder":{"name":"阴雷","desc":"中毒目标每次毒伤引发一次落雷","icon":"☇"},
 	"poison_gas":{"name":"蚀骨毒瘴","desc":"蓄力技能改为鼠标位置释放 5 秒毒气","icon":"☠"},
+	"rune_pierce":{"name":"破障穿云","desc":"蓄力攻击穿透敌人，不会被首个敌人阻挡","icon":"➤"},
+	"rune_shock":{"name":"震波","desc":"蓄力攻击击退弹道周围的敌人","icon":"≋"},
+	"rune_thunder":{"name":"雷罚","desc":"蓄力攻击命中后连续落下 5 道雷电，对目标周围造成伤害","icon":"ϟ"},
 	"dash_thunder":{"name":"冲刺引雷","desc":"冲刺时对最近的一个敌人落雷","icon":"ϟ"},
 	"death_explosion":{"name":"爆裂余烬","desc":"小怪死亡时引爆火焰，对周围造成范围伤害","icon":"✹"},
 	"chain_lightning":{"name":"连锁闪电","desc":"绕剑命中时 10%-50% 概率释放弹射闪电","icon":"ϟ"},
@@ -1766,9 +1769,9 @@ func talent_tint(id: String) -> Color:
 	match id:
 		"vitality", "leech":
 			return Color("#7fe29a")
-		"agility", "swift", "dash_distance", "dash_charge", "dash_light", "wind_talent":
+		"agility", "swift", "dash_distance", "dash_charge", "dash_light", "wind_talent", "rune_pierce", "rune_shock":
 			return Color("#7fd8ff")
-		"spirit_rate", "spirit_power", "spirit_double", "spirit_thunder", "spirit_haste", "thunder_talent", "crit_thunder", "chain_lightning", "lightning_amp":
+		"spirit_rate", "spirit_power", "spirit_double", "spirit_thunder", "spirit_haste", "thunder_talent", "crit_thunder", "chain_lightning", "lightning_amp", "rune_thunder":
 			return Color("#b49bff")
 		"flame_talent", "burn", "power", "multishot", "multi_fan", "multi_storm", "multi_precise", "pierce", "death_explosion":
 			return Color("#ff9a6a")
@@ -1783,11 +1786,11 @@ func talent_glyph(id: String) -> Texture2D:
 	match id:
 		"vitality", "leech":
 			return ICON_HEART
-		"agility", "swift", "dash_distance", "dash_charge", "dash_light", "wind_talent":
+		"agility", "swift", "dash_distance", "dash_charge", "dash_light", "wind_talent", "rune_pierce", "rune_shock":
 			return ICON_PLAY
 		"blade_crit", "crit_thunder", "death_explosion":
 			return ICON_STAR
-		"spirit_rate", "spirit_power", "spirit_double", "spirit_bounce", "spirit_haste", "spirit_thunder", "thunder_talent", "thunder_bounce", "thunder_power", "poison_thunder", "chain_lightning", "lightning_amp":
+		"spirit_rate", "spirit_power", "spirit_double", "spirit_bounce", "spirit_haste", "spirit_thunder", "thunder_talent", "thunder_bounce", "thunder_power", "poison_thunder", "chain_lightning", "lightning_amp", "rune_thunder":
 			return ICON_GEM
 		"impact", "blade_strength":
 			return ICON_SHIELD

@@ -1,4 +1,4 @@
-# 修仙纯阳 / Immortal Cultivation: Chunyang
+# 练气一千年 / A Thousand Years of Qi Cultivation
 
 A playable top-down 2D pixel-art roguelite prototype built with Godot 4, featuring an infinite procedurally generated world and orbiting weapons. Runs at 1600 × 900 by default.
 

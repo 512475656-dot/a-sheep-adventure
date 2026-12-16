@@ -2,12 +2,14 @@ extends Node2D
 
 var game: Node
 var direction := Vector2.RIGHT
-var speed := 620.0
+var speed := 1240.0
 var damage := 40.0
 var max_distance := 960.0
 var travelled := 0.0
 var phase := 0.0
 var trail: Array[Vector2] = []
+var hit_ids: Dictionary = {}
+var knocked_ids: Dictionary = {}
 
 func setup(owner_game: Node, dir: Vector2, amount: float) -> void:
 	game = owner_game
@@ -32,16 +34,29 @@ func _physics_process(delta: float) -> void:
 		var enemy := enemy_node as EmberEnemy
 		if enemy.hp <= 0.0:
 			continue
+		var enemy_id := enemy.get_instance_id()
+		var enemy_distance := enemy.global_position.distance_to(global_position)
+		if is_instance_valid(game.player) and game.player.rune_shock and enemy_distance <= 132.0 and not knocked_ids.has(enemy_id):
+			knocked_ids[enemy_id] = true
+			var push := enemy.global_position - global_position
+			if push.length_squared() < 1.0:
+				push = direction.orthogonal()
+			enemy.apply_knockback(push.normalized() * 190.0)
 		var hit_radius := 48.0 if enemy.boss else (32.0 if enemy.elite else 26.0)
-		if enemy.global_position.distance_to(global_position) <= hit_radius + 24.0:
+		if enemy_distance <= hit_radius + 24.0 and not hit_ids.has(enemy_id):
+			hit_ids[enemy_id] = true
 			enemy.take_damage(damage)
-			if is_instance_valid(game.player) and game.player.rune_mark_enabled:
-				enemy.rune_mark_time = 5.0
+			if is_instance_valid(game.player):
+				if game.player.rune_mark_enabled:
+					enemy.rune_mark_time = 5.0
+				if game.player.rune_thunder:
+					game.spawn_rune_thunder_barrage(enemy.global_position, damage * 0.55)
 			game.spawn_burst(global_position, Color("#ff4a18"), 22)
 			game.spawn_burst(global_position, Color("#ffd070"), 10)
 			game.shake_camera(1.5)
-			queue_free()
-			return
+			if not is_instance_valid(game.player) or not game.player.rune_pierce:
+				queue_free()
+				return
 	if travelled >= max_distance:
 		game.spawn_burst(global_position, Color("#ff5a20"), 10)
 		queue_free()

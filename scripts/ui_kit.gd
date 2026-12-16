@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Shared design tokens + widget builders for 修仙纯阳.
+## Shared design tokens + widget builders for 练气一千年.
 ## Load it with `const UiKit := preload("res://scripts/ui_kit.gd")`.
 ## Ink-and-jade identity: warm paper text on deep ink glass, gold for currency,
 ## jade for energy/positive, crimson for danger, azure for info, violet for talent.

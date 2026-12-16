@@ -141,7 +141,7 @@ func show_main_menu() -> void:
 	shade.color = Color(0.02, 0.03, 0.05, 0.55)
 	menu_layer.add_child(shade)
 	var title := Label.new()
-	title.text = "修仙纯阳"
+	title.text = "练气一千年"
 	title.position = Vector2(600, 600)
 	title.size = Vector2(400, 70)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

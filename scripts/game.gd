@@ -163,6 +163,7 @@ var last_wave := 1
 var wave_bonus := 0
 var rival_deaths := 0
 var boss_backfill_timer := 0.0
+var loot_magnet_timer := 0.0
 var kills := 0
 var bosses_killed := 0
 var scaling := 1.0
@@ -237,6 +238,21 @@ func _build_dungeon_level() -> void:
 		dungeon_mini_points.append(Vector2(left + (right - left) * 0.66, room_y))
 		dungeon_corridor_half_width = height * 0.5 - margin - 18.0
 		return
+	if run_level % LEVELS_PER_CYCLE == 2:
+		# Level 2 uses a broad zig-zag route instead of the mirrored small-room path.
+		small_mirror = false
+		dungeon_path = PackedVector2Array([
+			Vector2(left + (right - left) * 0.16, bottom - height * 0.20),
+			Vector2(left + (right - left) * 0.18, top + height * 0.30),
+			Vector2(left + (right - left) * 0.40, top + height * 0.18),
+			Vector2(left + (right - left) * 0.48, top + height * 0.50),
+			Vector2(left + (right - left) * 0.68, top + height * 0.64),
+			Vector2(left + (right - left) * 0.84, top + height * 0.30),
+		])
+		dungeon_final_point = dungeon_path[dungeon_path.size() - 1]
+		dungeon_mini_points.clear()
+		dungeon_corridor_half_width = rng.randf_range(7.6, 9.4) * pixels_per_meter
+		return
 	var variant := (run_level - 1) % 3
 	small_mirror = variant == 1
 	var direction := -1.0 if small_mirror else 1.0
@@ -265,15 +281,32 @@ func _build_dungeon_level() -> void:
 	return
 
 func _carve_maze_walls() -> void:
-	# Regular pattern: wall islands snapped to the tile grid that straddle part
-	# of the corridor, leaving a detour lane on one side. Alternating sides along
-	# the path gives a clean zig-zag maze instead of random clutter.
+	# Keep a few large blocking shapes instead of many small fragments.
 	var cell := 80.0
 	var total := _path_length()
 	var carved := 0
-	var patterns := [Vector2i(6, 4), Vector2i(5, 4)]
-	var step := cell * 9.0
-	var along := cell * 6.0
+	var placed := 0
+	var max_walls := 2 if dungeon_is_big else 1
+	var hole_cells: Dictionary = {}
+	var shapes := []
+	var shape_candidates := [
+		{"kind": "rect", "size": Vector2i(6, 4)},
+		{"kind": "l", "size": Vector2i(5, 5)},
+		{"kind": "oval", "size": Vector2i(5, 4)},
+		{"kind": "t", "size": Vector2i(5, 5)},
+		{"kind": "diamond", "size": Vector2i(5, 5)},
+		{"kind": "z", "size": Vector2i(5, 5)},
+		{"kind": "octagon", "size": Vector2i(5, 4)},
+		{"kind": "plus", "size": Vector2i(7, 7)},
+		{"kind": "rect", "size": Vector2i(5, 4)},
+		{"kind": "rect", "size": Vector2i(4, 4)},
+	]
+	for candidate in shape_candidates:
+		if _maze_shape_has_hollow(str(candidate["kind"]), Vector2i(candidate["size"])):
+			shapes.append(candidate)
+	shapes.shuffle()
+	var step := cell * 7.0
+	var along := cell * 5.0
 	var side := 1.0 if (run_level % 2 == 1) else -1.0
 	var idx := 0
 	while along < total - cell * 4.0:
@@ -285,8 +318,10 @@ func _carve_maze_walls() -> void:
 		tangent = tangent.normalized()
 		var normal := tangent.orthogonal()
 		var width: float = dungeon_mask.half_width_at(base)
-		var size: Vector2i = patterns[idx % patterns.size()]
-		var lateral := width * 0.40 * side
+		var shape: Dictionary = shapes[idx % shapes.size()]
+		var shape_kind: String = shape["kind"]
+		var size: Vector2i = shape["size"]
+		var lateral := width * 0.05 * side
 		var center := base + normal * lateral + tangent * (cell * 0.5 * float(idx % 2))
 		var origin_cell := Vector2i(
 			roundi((center.x - (float(size.x) - 1.0) * 0.5 * cell) / cell),
@@ -298,21 +333,80 @@ func _carve_maze_walls() -> void:
 				near_arena = true
 				break
 		if not near_arena and center.distance_to(spawn_origin) > 300.0 and center.distance_to(dungeon_final_point) > 340.0:
-			for ix in size.x:
-				for iy in size.y:
-					var wpos := Vector2((origin_cell.x + ix) * cell + cell * 0.5, (origin_cell.y + iy) * cell + cell * 0.5)
-					var near: Vector2 = dungeon_mask.nearest_point(wpos)
-					if wpos.distance_to(near) < width * 0.18:
-						continue
-					if not map_data.has_cell_at(wpos):
-						continue
-					map_data.erase_cell(map_data.world_to_cell(wpos))
-					carved += 1
+			# Only carve when the whole shape is inside the walkable corridor.
+			# Partial intersections become ugly single bars, so skip those instead.
+			var block_cells: Array[Vector2i] = []
+			var block_fits := true
+			for offset in _maze_shape_cells(shape_kind, size):
+				var wpos := Vector2((origin_cell.x + offset.x) * cell + cell * 0.5, (origin_cell.y + offset.y) * cell + cell * 0.5)
+				if not map_data.has_cell_at(wpos):
+					block_fits = false
+					break
+				block_cells.append(map_data.world_to_cell(wpos))
+			if block_fits:
+				placed += 1
+				for block_cell in block_cells:
+					if map_data.has_cell(block_cell):
+						map_data.erase_cell(block_cell)
+						hole_cells[block_cell] = true
+						carved += 1
+			if placed >= max_walls:
+				break
 		along += step
 		side = -side
 		idx += 1
+	if is_instance_valid(map_data):
+		map_data.set_meta("internal_hole_cells", hole_cells)
 	print("MAZE_WALLS carved=", carved)
 
+func _maze_shape_has_hollow(kind: String, size: Vector2i) -> bool:
+	var cells := _maze_shape_cells(kind, size)
+	var lookup: Dictionary = {}
+	for cell in cells:
+		lookup[cell] = true
+	var hollow := 0
+	for cell in cells:
+		var touches_floor := false
+		for dir in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			if not lookup.has(cell + dir):
+				touches_floor = true
+				break
+		if not touches_floor:
+			hollow += 1
+	return hollow >= 2
+
+func _maze_shape_cells(kind: String, size: Vector2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	var cx := size.x / 2
+	var cy := size.y / 2
+	for x in size.x:
+		for y in size.y:
+			var keep := true
+			match kind:
+				"diamond":
+					keep = absi(x - cx) + absi(y - cy) <= cx
+				"oval":
+					var nx := (float(x) - float(size.x - 1) * 0.5) / (float(size.x) * 0.5)
+					var ny := (float(y) - float(size.y - 1) * 0.5) / (float(size.y) * 0.5)
+					keep = nx * nx + ny * ny <= 1.0
+				"octagon":
+					var corner_x := x == 0 or x == size.x - 1
+					var corner_y := y == 0 or y == size.y - 1
+					keep = not (corner_x and corner_y)
+				"l":
+					keep = x < 3 or y < 3
+				"t":
+					keep = y < 3 or (x >= 2 and x <= 4)
+				"plus":
+					keep = (x >= 2 and x <= 4) or (y >= 2 and y <= 4)
+				"z":
+					if y < 2 or y >= size.y - 2:
+						keep = true
+					else:
+						keep = x >= 1 and x <= size.x - 2
+			if keep:
+				cells.append(Vector2i(x, y))
+	return cells
 
 func _build_boss_arenas() -> void:
 	dungeon_arenas.clear()
@@ -344,7 +438,10 @@ func _path_point_at(distance_along: float) -> Vector2:
 func _level_scaling() -> float:
 	var tier_index := float(run_tier - 1)
 	var cycle_idx := float(((run_level - 1) % LEVELS_PER_CYCLE) + 1)
-	return 0.8 + tier_index * 0.55 + cycle_idx * 0.05
+	var scale := 0.8 + tier_index * 0.55 + cycle_idx * 0.05
+	if run_tier == 2:
+		scale += 0.10
+	return scale
 func _apply_run_state() -> void:
 	run_upgrades.clear()
 	run_qualities.clear()
@@ -1312,6 +1409,7 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_UNPAUSED:
 		rotate_audio.stream_paused = false
 func _process(delta: float) -> void:
+	loot_magnet_timer = maxf(0.0, loot_magnet_timer - delta)
 	if ended:
 		return
 	if networked:
@@ -1364,16 +1462,42 @@ func _process(delta: float) -> void:
 					lod_range *= 0.72
 				if competitive_mode and enemy.kind == "rival":
 					lod_range = 2600.0
-				enemy.set_visible(view_rect.has_point(enemy.global_position))
-				enemy.set_physics_process(enemy.global_position.distance_to(player.global_position) < lod_range)
+				var enemy_pos := enemy.global_position
+				var distance := enemy_pos.distance_to(player.global_position)
+				var on_screen := view_rect.has_point(enemy_pos)
+				# Off-screen ordinary enemies sleep completely. BOSS keeps running so
+				# its fight state does not freeze when it leaves the view.
+				var active := distance < lod_range
+				if not enemy.boss:
+					active = active and on_screen
+				enemy.set_visible(on_screen)
+				enemy.set_physics_process(active)
+				enemy.set_process(active or enemy.boss)
+				if enemy.boss:
+					enemy.lod_interval = 0.0
+				elif enemy.kind == "rival":
+					enemy.lod_interval = 0.06 if on_screen and distance > 1000.0 else 0.0
+				else:
+					if distance > 1400.0:
+						enemy.lod_interval = 0.16
+					elif distance > 900.0:
+						enemy.lod_interval = 0.08
+					else:
+						enemy.lod_interval = 0.0
+				if not active or enemy.lod_interval <= 0.0:
+					enemy.lod_timer = 0.0
 			for chest_node in chests.get_children():
 				if is_instance_valid(chest_node):
 					chest_node.set_visible(view_rect.has_point(chest_node.global_position))
 			for pickup_node in pickups.get_children():
 				if is_instance_valid(pickup_node):
 					var pickup_near: bool = pickup_node.global_position.distance_to(player.global_position) < 950.0
-					pickup_node.set_visible(view_rect.has_point(pickup_node.global_position))
-					pickup_node.set_physics_process(pickup_near)
+					var pickup_on_screen := view_rect.has_point(pickup_node.global_position)
+					var magnet_all := loot_magnet_timer > 0.0
+					var pickup_active := magnet_all or (pickup_near and pickup_on_screen)
+					pickup_node.set_visible(pickup_on_screen or magnet_all)
+					pickup_node.set_physics_process(pickup_active)
+					pickup_node.set_process(pickup_active)
 			if competitive_mode:
 				for patch in wilderness_patches:
 					if is_instance_valid(patch):
@@ -1494,11 +1618,15 @@ func position_around_player(min_distance: float, max_distance: float) -> Vector2
 func distance_scale() -> float:
 	return 1.0 + distance_from_origin_meters() * distance_power_per_100m / 100.0
 func magnet_radius() -> float:
+	if loot_magnet_timer > 0.0:
+		return 1000000.0
 	var bonus_m := 0.0
 	if is_instance_valid(player):
 		bonus_m = player.magnet_bonus_m
 	return 150.0 + bonus_m * pixels_per_meter
 func enemy_pickup_radius() -> float:
+	if loot_magnet_timer > 0.0:
+		return 70.0
 	return maxf(70.0, magnet_radius() * 0.55)
 func spawn_enemy(kind: String, elite := false, boss := false, spawn_pos := Vector2.INF) -> void:
 	if ended:
@@ -1905,6 +2033,8 @@ func _setup_competitive_mode() -> void:
 func _spawn_dungeon_population() -> void:
 	var total := _path_length()
 	var mob_count := mini(260, (75 + (run_tier - 1) * 8) if dungeon_is_big else (70 + (run_tier - 1) * 15))
+	if run_tier == 2:
+		mob_count = mini(260, int(ceil(float(mob_count) * 1.08)))
 	for i in mob_count:
 		var u := float(i) / float(maxi(1, mob_count - 1))
 		var t := 0.08 + 0.90 * (1.0 - pow(1.0 - u, 1.45))
@@ -3286,6 +3416,25 @@ func spawn_lightning_strike(pos: Vector2, damage: float, target: EmberEnemy) -> 
 	shake_camera(3.0)
 	if is_instance_valid(target) and target.hp > 0.0:
 		target.take_damage(damage, false, true)
+
+func spawn_rune_thunder_barrage(center: Vector2, damage: float) -> void:
+	if not is_instance_valid(player):
+		return
+	var barrage := RuneThunderBarrage.new()
+	barrage.setup(self, center, damage * player.lightning_damage_mult)
+	effects.add_child(barrage)
+
+func spawn_rune_thunder_strike(pos: Vector2, damage: float, radius := 120.0) -> void:
+	spawn_lightning_strike(pos, 0.0, null)
+	for enemy_node in enemies.get_children():
+		if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
+			continue
+		var enemy := enemy_node as EmberEnemy
+		if enemy.hp <= 0.0:
+			continue
+		if enemy.global_position.distance_to(pos) <= radius:
+			enemy.take_damage(damage, false, false)
+	spawn_burst(pos, Color("#bfe8ff"), 10)
 func hit_flash(pos:Vector2,color:Color)->void:
 	var burst:=BurstEffect.new();burst.setup(pos,color,10);effects.add_child(burst)
 func spawn_damage_number(pos:Vector2,amount:float,strong:bool)->void:
@@ -3378,10 +3527,32 @@ func random_material_kind() -> String:
 	var kinds := ["玄铁", "灵石", "灵石", "妖丹"]
 	return kinds[rng.randi_range(0, kinds.size() - 1)]
 func spawn_loot_drop(pos: Vector2, kind: String, amount: int) -> void:
+	var existing := _nearest_material_pickup(pos, kind)
+	if is_instance_valid(existing) and (existing.global_position.distance_to(pos) < 220.0 or pickups.get_child_count() >= 140):
+		existing.add_amount(amount)
+		return
+	if pickups.get_child_count() >= 160:
+		collect_loot(kind, amount)
+		return
 	var loot := MaterialPickupScript.new()
 	loot.setup(self, kind, amount, LOOT_ICONS.get(kind, LOOT_ICONS["金币"]), LOOT_COLORS.get(kind, Color.WHITE))
 	loot.global_position = _clamp_dungeon_item(pos + Vector2(rng.randf_range(-26, 26), rng.randf_range(-22, 22)), 24.0)
 	pickups.add_child(loot)
+
+func _nearest_material_pickup(pos: Vector2, kind: String) -> Node2D:
+	var best: Node2D = null
+	var best_distance := INF
+	for node in pickups.get_children():
+		if not is_instance_valid(node) or not node.has_method("add_amount"):
+			continue
+		if str(node.get("kind")) != kind:
+			continue
+		var node_pos: Vector2 = node.global_position
+		var distance := node_pos.distance_squared_to(pos)
+		if distance < best_distance:
+			best_distance = distance
+			best = node
+	return best
 func collect_loot(kind: String, amount: int) -> void:
 	if kind == "金币":
 		add_run_gold(amount)
@@ -3433,6 +3604,7 @@ func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 		_handle_dungeon_kill(enemy)
 		return
 	if enemy.boss:
+		loot_magnet_timer = 6.0
 		bosses_killed += 1
 		scaling *= 1.4
 		player.heal(25.0)
@@ -3480,6 +3652,7 @@ func _on_enemy_defeated(enemy:EmberEnemy,value:int)->void:
 func _handle_dungeon_kill(enemy: EmberEnemy) -> void:
 	var is_final := is_instance_valid(dungeon_final_boss) and enemy == dungeon_final_boss
 	if enemy.boss:
+		loot_magnet_timer = 6.0
 		bosses_killed += 1
 		hud.set_boss_stage(bosses_killed)
 		hud.hide_boss()
@@ -3573,6 +3746,12 @@ func available_upgrades() -> Array[String]:
 		pool.append("poison_thunder")
 	if not player.rune_poison_mode:
 		pool.append("poison_gas")
+	if not player.rune_pierce:
+		pool.append("rune_pierce")
+	if not player.rune_shock:
+		pool.append("rune_shock")
+	if not player.rune_thunder:
+		pool.append("rune_thunder")
 	if player.crit_chance < 0.6:
 		pool.append("blade_crit")
 	pool.append_array(["spirit_rate","spirit_power"])
@@ -4016,6 +4195,31 @@ class DeathRing extends Node2D:
 		draw_arc(Vector2.ZERO, radius, 0, TAU, 48, Color(tint, 0.85 * fade), 4.0)
 		draw_arc(Vector2.ZERO, radius * 0.68, 0, TAU, 40, Color(1.0, 0.95, 0.75, 0.55 * fade), 2.0)
 		draw_circle(Vector2.ZERO, 14.0 * fade, Color(1.0, 1.0, 1.0, 0.35 * fade))
+class RuneThunderBarrage extends Node2D:
+	var game
+	var center := Vector2.ZERO
+	var damage := 0.0
+	var left := 5
+	var timer := 0.0
+	func setup(owner_game, origin: Vector2, amount: float) -> void:
+		game = owner_game
+		center = origin
+		damage = amount
+	func _process(delta: float) -> void:
+		timer -= delta
+		if timer > 0.0:
+			return
+		if left <= 0 or not is_instance_valid(game):
+			queue_free()
+			return
+		var offset := Vector2.RIGHT.rotated(randf() * TAU) * randf_range(0.0, 115.0)
+		game.spawn_rune_thunder_strike(center + offset, damage, 125.0)
+		left -= 1
+		if left <= 0:
+			queue_free()
+		else:
+			timer = 0.15
+
 class LightningStrike extends Node2D:
 	var life := 0.30
 	var total := 0.30

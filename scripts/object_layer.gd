@@ -73,36 +73,22 @@ func _draw_prop(tx: int, ty: int, biome: int) -> void:
 						draw_texture_rect(WorldScript.SAND_TOMB, Rect2(center - Vector2(32, 32), Vector2(64, 64)), false, Color(0.90, 0.82, 0.68))
 				return
 			var roll := int(world.call("hash2", tx, ty, 9)) % 1000
-			if roll < 55:
-				var rubble: Texture2D = world.call("cave_wall_texture")
-				draw_rect(Rect2(center + Vector2(-44, 30), Vector2(88, 22)), Color(0, 0, 0, 0.32))
-				draw_texture_rect(rubble, Rect2(center - Vector2(40, 44), Vector2(80, 80)), false, Color(0.92, 0.90, 0.86))
-				draw_texture_rect(rubble, Rect2(center + Vector2(-40, -4), Vector2(80, 80)), false, Color(0.74, 0.72, 0.68))
-			elif roll < 88:
+			if roll < 34:
 				draw_texture_rect(WorldScript.CRATE, Rect2(center - Vector2(32, 32), Vector2(64, 64)), false)
-			elif roll < 104:
+			elif roll < 50:
 				draw_texture_rect(WorldScript.STATUE, Rect2(center - Vector2(34, 34), Vector2(68, 68)), false)
 				draw_circle(center, 40, Color(0.55, 0.75, 1.0, 0.05))
-			elif roll < 122:
+			elif roll < 68:
 				draw_texture_rect(WorldScript.TORCH, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false)
 				draw_circle(center, 52, Color(1.0, 0.45, 0.16, 0.12))
-			elif roll < 130:
-				var ruin: Texture2D = world.call("cave_wall_texture")
-				draw_texture_rect(ruin, Rect2(center + Vector2(-90, -36), Vector2(80, 80)), false, Color(0.82, 0.80, 0.76))
-				draw_texture_rect(ruin, Rect2(center + Vector2(-10, -36), Vector2(80, 80)), false, Color(0.82, 0.80, 0.76))
-				draw_texture_rect(ruin, Rect2(center + Vector2(-50, -108), Vector2(80, 80)), false, Color(0.95, 0.93, 0.89))
-				draw_rect(Rect2(center + Vector2(-92, 40), Vector2(164, 22)), Color(0, 0, 0, 0.3))
 		_:
 			var roll := int(world.call("hash2", tx, ty, 11)) % 1000
-			if roll < 40:
-				draw_texture_rect(WorldScript.STONE, Rect2(center - Vector2(40, 40), Vector2(80, 80)), false, Color("#5e2f2c"))
-				draw_texture_rect(WorldScript.STONE, Rect2(center - Vector2(40, -38), Vector2(80, 80)), false, Color("#4a2525"))
-			elif roll < 64:
+			if roll < 24:
 				draw_texture_rect(WorldScript.CORE, Rect2(center - Vector2(34, 34), Vector2(68, 68)), false, Color("#e88754"))
 				draw_circle(center, 44, Color(1.0, 0.35, 0.12, 0.08))
 				draw_circle(center, 24, Color(1.0, 0.55, 0.2, 0.11))
-			elif roll < 84:
+			elif roll < 44:
 				draw_texture_rect(WorldScript.CRATE, Rect2(center - Vector2(28, 28), Vector2(56, 56)), false, Color("#9c5a45"))
-			elif roll < 94:
+			elif roll < 54:
 				draw_texture_rect(WorldScript.TORCH, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false, Color("#ffb278"))
 				draw_circle(center, 32, Color(1.0, 0.4, 0.12, 0.10))

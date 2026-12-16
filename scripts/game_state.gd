@@ -39,7 +39,7 @@ const TALENTS := {
 	"scabbard_cap": {"name": "剑匣扩容", "desc": "剑匣容量 +8/层，最高 50 把", "cost": 9},
 	"revive": {"name": "涅槃", "desc": "局内死亡时消耗 1 层原地复活，每层可复活 1 次", "cost": 12},
 	"lifesteal": {"name": "虹吸", "desc": "生命汲取 +2%", "cost": 10},
-	"dash_cooldown": {"name": "轻身", "desc": "冲刺冷却 -15%", "cost": 7},
+	"dash_cooldown": {"name": "轻身", "desc": "冲刺充能恢复速度 +20%~80%（每层递增）", "cost": 7},
 	"blade_size": {"name": "剑术", "desc": "绕剑伤害 +1%", "cost": 8},
 	"damage_reduction": {"name": "护体", "desc": "受到伤害 -8%", "cost": 10},
 	"chest_luck": {"name": "寻宝", "desc": "开局宝箱数量 +1", "cost": 7},
@@ -454,7 +454,9 @@ func apply_to_player(player) -> void:
 		player.dash_extra_max = mini(5, player.dash_extra_max + dash_lv)
 		player.dash_charges = player.get_dash_max_charges()
 	if dash_cd_lv > 0:
-		player.dash_cd_mult *= pow(0.85, float(dash_cd_lv))
+		# Recharge speed +20% at layer 1 up to +80% at layer 5.
+		var recharge_bonus := minf(0.80, 0.20 + 0.15 * float(dash_cd_lv - 1))
+		player.dash_cd_mult *= 1.0 / (1.0 + recharge_bonus)
 	if spirit_lv > 0:
 		player.spirit_count += spirit_lv
 	if extra_spirit_lv > 0:

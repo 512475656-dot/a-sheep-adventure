@@ -27,12 +27,17 @@ func _physics_process(delta: float) -> void:
 	sprite.position.y = sin(phase * 3.2) * 4.0
 	var collector: Node2D = null
 	var best_distance := 190.0
+	var magnet_all := false
+	if is_instance_valid(game):
+		magnet_all = float(game.get("loot_magnet_timer")) > 0.0
+	if magnet_all:
+		best_distance = 1.0e12
 	if target.alive:
 		var target_distance := target.global_position.distance_to(global_position)
 		if target_distance < best_distance:
 			best_distance = target_distance
 			collector = target
-	if is_instance_valid(game) and game.competitive_mode:
+	if is_instance_valid(game) and game.competitive_mode and not magnet_all:
 		for enemy_node in game.enemies.get_children():
 			if not is_instance_valid(enemy_node) or not enemy_node is EmberEnemy:
 				continue
@@ -45,7 +50,10 @@ func _physics_process(delta: float) -> void:
 				collector = rival
 	if is_instance_valid(collector):
 		var distance := collector.global_position.distance_to(global_position)
-		global_position = global_position.move_toward(collector.global_position, (240.0 + (190.0 - distance) * 2.0) * delta)
+		var pull_speed := 240.0 + (190.0 - distance) * 2.0
+		if magnet_all:
+			pull_speed = maxf(800.0, distance * 2.2)
+		global_position = global_position.move_toward(collector.global_position, pull_speed * delta)
 		if distance < 28.0:
 			if collector is EmberPlayer:
 				(collector as EmberPlayer).heal(10.0)

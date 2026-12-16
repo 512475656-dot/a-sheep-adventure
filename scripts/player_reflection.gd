@@ -5,6 +5,9 @@ extends Node2D
 ## - orbiting blades / homing spirit swords: position mirrored below the anchor,
 ##   rotation kept the same direction as the real sword (no reversed spinning)
 ## Drawn after world/puddles/walls, before actors.
+## Temporarily disabled; set REFLECTION_ENABLED to true after the planned refactor.
+
+const REFLECTION_ENABLED := false
 
 var game
 var player
@@ -19,9 +22,15 @@ var wet := 0.0
 func setup(owner_game, owner_player) -> void:
 	game = owner_game
 	player = owner_player
+	if not REFLECTION_ENABLED:
+		visible = false
+		set_process(false)
+		set_physics_process(false)
 
 
 func _process(delta: float) -> void:
+	if not REFLECTION_ENABLED:
+		return
 	if is_instance_valid(player) and is_instance_valid(game):
 		var rw = game.get("rain_weather")
 		var target := 0.0
@@ -33,6 +42,8 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if not REFLECTION_ENABLED:
+		return
 	if wet < 0.03 or not is_instance_valid(player) or not is_instance_valid(game):
 		return
 	var rw = game.get("rain_weather")

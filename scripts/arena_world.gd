@@ -164,25 +164,19 @@ func cell_is_floor(tx: int, ty: int) -> bool:
 func is_border_wall(tx: int, ty: int) -> bool:
 	if not is_instance_valid(map_data) or cell_is_floor(tx, ty):
 		return false
-	# 8-neighbourhood: a cell that only touches the floor diagonally (the inside of
-	# a corner) still has to get a block, otherwise every turn leaves a hole.
+	# Carved interior holes need exactly a one-cell ring (no diagonal extras on
+	# their concave corners). Other walls, including the outer corridor boundary,
+	# keep diagonal corner cells so turns are closed.
+	var internal_holes: Dictionary = map_data.get_meta("internal_hole_cells", {})
+	var allow_diagonal := not internal_holes.has(Vector2i(tx, ty))
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			if dx == 0 and dy == 0:
 				continue
+			if not allow_diagonal and absi(dx) + absi(dy) != 1:
+				continue
 			if cell_is_floor(tx + dx, ty + dy):
 				return true
-	# Wall blocks inside the corridor: only the outer shell (2 cells from floor)
-	# is drawn; the core stays a black void, like holes in a maze.
-	if is_instance_valid(dungeon_mask):
-		var center := Vector2(tx * TILE + TILE * 0.5, ty * TILE + TILE * 0.5)
-		var nearest: Vector2 = dungeon_mask.call("nearest_point", center)
-		var width: float = dungeon_mask.call("half_width_at", center)
-		if center.distance_to(nearest) <= width:
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					if cell_is_floor(tx + dx, ty + dy):
-						return true
 	return false
 
 # The dungeon border is built as its own warm grey cave masonry instead of the
@@ -369,37 +363,23 @@ func draw_prop_tile(tx: int, ty: int, biome: int) -> void:
 						draw_texture_rect(SAND_TOMB, Rect2(center - Vector2(32, 32), Vector2(64, 64)), false, Color(0.90, 0.82, 0.68))
 				return
 			var roll := hash2(tx, ty, 9) % 1000
-			if roll < 55:
-				var rubble := cave_wall_texture()
-				draw_rect(Rect2(center + Vector2(-44, 30), Vector2(88, 22)), Color(0, 0, 0, 0.32))
-				draw_texture_rect(rubble, Rect2(center - Vector2(40, 44), Vector2(80, 80)), false, Color(0.92, 0.90, 0.86))
-				draw_texture_rect(rubble, Rect2(center + Vector2(-40, -4), Vector2(80, 80)), false, Color(0.74, 0.72, 0.68))
-			elif roll < 88:
+			if roll < 34:
 				draw_texture_rect(CRATE, Rect2(center - Vector2(32, 32), Vector2(64, 64)), false)
-			elif roll < 104:
+			elif roll < 50:
 				draw_texture_rect(STATUE, Rect2(center - Vector2(34, 34), Vector2(68, 68)), false)
 				draw_circle(center, 40, Color(0.55, 0.75, 1.0, 0.05))
-			elif roll < 122:
+			elif roll < 68:
 				draw_texture_rect(TORCH, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false)
 				draw_circle(center, 52, Color(1.0, 0.45, 0.16, 0.12))
-			elif roll < 130:
-				var ruin := cave_wall_texture()
-				draw_texture_rect(ruin, Rect2(center + Vector2(-90, -36), Vector2(80, 80)), false, Color(0.82, 0.80, 0.76))
-				draw_texture_rect(ruin, Rect2(center + Vector2(-10, -36), Vector2(80, 80)), false, Color(0.82, 0.80, 0.76))
-				draw_texture_rect(ruin, Rect2(center + Vector2(-50, -108), Vector2(80, 80)), false, Color(0.95, 0.93, 0.89))
-				draw_rect(Rect2(center + Vector2(-92, 40), Vector2(164, 22)), Color(0, 0, 0, 0.3))
 		_:
 			var roll := hash2(tx, ty, 11) % 1000
-			if roll < 40:
-				draw_texture_rect(STONE, Rect2(center - Vector2(40, 40), Vector2(80, 80)), false, Color("#5e2f2c"))
-				draw_texture_rect(STONE, Rect2(center - Vector2(40, -38), Vector2(80, 80)), false, Color("#4a2525"))
-			elif roll < 64:
+			if roll < 24:
 				draw_texture_rect(CORE, Rect2(center - Vector2(34, 34), Vector2(68, 68)), false, Color("#e88754"))
 				draw_circle(center, 44, Color(1.0, 0.35, 0.12, 0.08))
 				draw_circle(center, 24, Color(1.0, 0.55, 0.2, 0.11))
-			elif roll < 84:
+			elif roll < 44:
 				draw_texture_rect(CRATE, Rect2(center - Vector2(28, 28), Vector2(56, 56)), false, Color("#9c5a45"))
-			elif roll < 94:
+			elif roll < 54:
 				draw_texture_rect(TORCH, Rect2(center - Vector2(26, 26), Vector2(52, 52)), false, Color("#ffb278"))
 				draw_circle(center, 32, Color(1.0, 0.4, 0.12, 0.10))
 

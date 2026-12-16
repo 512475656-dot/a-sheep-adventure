@@ -57,7 +57,11 @@ func _process(delta: float) -> void:
 		queue_free()
 	elif dist < magnet:
 		global_position = global_position.move_toward(target, delta * (460.0 + (magnet - dist) * 1.5))
-	queue_redraw()
+
+func add_amount(extra: int) -> void:
+	amount += maxi(1, extra)
+	if is_instance_valid(label):
+		label.text = ("+%dG" % amount) if kind == "金币" else ("×%d" % amount)
 
 func _draw() -> void:
 	draw_circle(Vector2.ZERO, 20.0, Color(tint, 0.10))
